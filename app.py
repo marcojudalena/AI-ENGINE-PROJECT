@@ -128,7 +128,7 @@ if prompt := st.chat_input("Enter command for Jarvis..."):
 
             # Using flash model for blazing fast responses
             response = client.models.generate_content(
-                model="gemini-2.5-flash",
+                model="gemini-3.5-flash-lite",
                 contents=conversation_history,
                 config=types.GenerateContentConfig(
                     system_instruction=system_role,
