@@ -2,8 +2,10 @@ import base64
 import datetime
 import os
 import re
+import sqlite3
 import time
 import uuid
+from contextlib import closing
 from html import escape
 
 import streamlit as st
@@ -16,12 +18,17 @@ st.set_page_config(page_title="J.A.R.V.I.S.", page_icon="⚡", layout="wide",
 
 # ======================= CONFIG =======================
 MODEL = "gemini-3.5-flash-lite"
+BASE_DIR = os.path.dirname(os.path.abspath(__file__))
+DB_PATH = os.path.join(BASE_DIR, "jarvis_memory.db")
+SESSION_ID = "main"
 MEMORY_TURNS = 10
 MAX_TOKENS = 2048
 DEEP_TOKENS = 4096
 GREETING = "All systems operational, sir. Awaiting your command."
 STATIC_SPOKEN = "Done, Sir. The full result is on screen."
 STATIC_WORDS = {"help", "money", "blueprint", "infographic"}
+SENSITIVE_RE = re.compile(r"AIza[0-9A-Za-z_\-]{20,}|sk-[0-9A-Za-z_\-]{20,}|password|passwd|api[ _-]?key|secret",
+                          re.I)
 
 PERSONA = (
     "You are J.A.R.V.I.S., the calm, witty, loyal and brilliant AI of Tony Stark. "
@@ -164,13 +171,72 @@ INFOGRAPHIC_PROMPT = (
 )
 
 HELP_TEXT = (
-    "**Special:** `/help` `/money` `/blueprint` `/infographic`\n\n"
+    "**Special:** `/help` `/money` `/blueprint` `/infographic` `/memory`\n\n"
+    "**Memory:** `remember <bagay>` para mag-save. `forget memories` para burahin ang lahat ng alaala.\n\n"
     "**All commands:** " + "  ".join(f"`/{k}`" for k in COMMANDS) + "\n\n"
     "Sabihin ang *Jarvis* bago ang command para sa boses. Halimbawa: *Jarvis, hook para sa coffee shop ko*. "
     "Isama ang salitang *deep* para mas malalim ang pag-iisip."
 )
 
 WELCOME = "Systems online, Sir. Say 'Jarvis' followed by your command, or type /help to see all commands."
+
+# ======================= DATABASE (SQLite memory) =======================
+def db():
+    conn = sqlite3.connect(DB_PATH, check_same_thread=False)
+    conn.row_factory = sqlite3.Row
+    return conn
+
+
+def init_db() -> None:
+    with closing(db()) as conn, conn:
+        conn.execute("""CREATE TABLE IF NOT EXISTS conversations (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            session TEXT NOT NULL,
+            role TEXT NOT NULL,
+            content TEXT NOT NULL,
+            agent TEXT,
+            created TEXT NOT NULL)""")
+        conn.execute("""CREATE TABLE IF NOT EXISTS memories (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            content TEXT NOT NULL,
+            created TEXT NOT NULL)""")
+
+
+def load_messages() -> list:
+    with closing(db()) as conn:
+        rows = conn.execute("SELECT role, content, agent, created FROM conversations "
+                            "WHERE session = ? ORDER BY id", (SESSION_ID,)).fetchall()
+    return [{"role": r["role"], "content": r["content"], "agent": r["agent"], "time": r["created"]}
+            for r in rows]
+
+
+def save_message(role: str, content: str, agent: str | None, when: str) -> None:
+    with closing(db()) as conn, conn:
+        conn.execute("INSERT INTO conversations (session, role, content, agent, created) VALUES (?, ?, ?, ?, ?)",
+                     (SESSION_ID, role, content, agent, when))
+
+
+def clear_conversation() -> None:
+    with closing(db()) as conn, conn:
+        conn.execute("DELETE FROM conversations WHERE session = ?", (SESSION_ID,))
+
+
+def add_memory(text: str) -> None:
+    with closing(db()) as conn, conn:
+        conn.execute("INSERT INTO memories (content, created) VALUES (?, ?)", (text, now_date()))
+
+
+def list_memories() -> list:
+    with closing(db()) as conn:
+        return [dict(r) for r in conn.execute("SELECT id, content, created FROM memories ORDER BY id").fetchall()]
+
+
+def delete_memories() -> None:
+    with closing(db()) as conn, conn:
+        conn.execute("DELETE FROM memories")
+
+
+init_db()
 
 # ======================= STYLES =======================
 CSS = """
@@ -299,7 +365,6 @@ body.jstate-listening .eqm span { animation-duration: .6s !important; }
 
 /* ---------- SIGNAL STREAM ---------- */
 .stream { padding: 16px 18px; }
-.shead { display: flex; justify-content: space-between; align-items: center; }
 .stt { font-family: 'JetBrains Mono', monospace; font-size: 12px; letter-spacing: 2px; color: #e6f7ff; }
 .sts { font-size: 12px; color: #6f8799; margin-top: 3px; }
 .sitem { display: flex; gap: 12px; padding: 10px 0; border-top: 1px solid rgba(0,240,255,.08); }
@@ -312,7 +377,6 @@ body.jstate-listening .eqm span { animation-duration: .6s !important; }
 /* ---------- RIGHT TELEMETRY ---------- */
 .ptitle { display: flex; justify-content: space-between; align-items: center; font-family: 'JetBrains Mono', monospace;
   font-size: 12px; letter-spacing: 2px; color: #e6f7ff; }
-.ptitle svg { width: 16px; height: 16px; fill: none; stroke: #00f0ff; stroke-width: 1.8; }
 .gwrap { position: relative; width: 200px; height: 200px; margin: 10px auto 0; }
 .gwrap svg { width: 200px; height: 200px; transform: rotate(-90deg); }
 .gval { position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center;
@@ -365,8 +429,8 @@ body.jstate-listening .eqm span { animation-duration: .6s !important; }
 [data-testid="stChatInput"] textarea::placeholder { color: #5d7a8c !important; opacity: 1; }
 [data-testid="stChatInput"] button { color: #00f0ff !important; }
 
-/* ---------- FADED ARROW, KALIWANG IBABA: API KEY AT CONTROLS LANG ---------- */
-[data-testid="stExpander"] { position: fixed !important; left: 90px !important; bottom: 14px !important;
+/* ---------- FADED ARROW: KATABI NG ICON RAIL, MEDYO MATAAS ---------- */
+[data-testid="stExpander"] { position: fixed !important; left: 84px !important; bottom: 64px !important;
   width: 280px !important; z-index: 9999 !important; background: transparent !important;
   border: none !important; box-shadow: none !important; }
 [data-testid="stExpander"] summary { width: fit-content; padding: 0 4px !important; min-height: 0 !important; }
@@ -400,7 +464,6 @@ RAIL_HTML = """
 </div>
 """
 
-# Utak: 10 node sa loob ng SVG
 BRAIN_NODES = [(140, 120), (120, 170), (170, 150), (260, 120), (280, 170),
                (230, 150), (200, 90), (200, 200), (150, 240), (250, 240)]
 NODE_SVG = "".join(
@@ -608,6 +671,10 @@ def now() -> str:
     return datetime.datetime.now().strftime("%H:%M:%S")
 
 
+def now_date() -> str:
+    return datetime.datetime.now().strftime("%Y-%m-%d %H:%M")
+
+
 def secret_key() -> str:
     try:
         return str(st.secrets["GEMINI_API_KEY"])
@@ -639,6 +706,32 @@ def static_reply(text: str):
     return None
 
 
+def memory_reply(text: str):
+    """Mga memory command. Returns (reply, spoken) o None kung hindi memory command."""
+    low = text.strip().lower()
+    if low in ("/memory", "memory", "show memory"):
+        items = list_memories()
+        if not items:
+            return "Wala pa akong long-term memory, Sir. Sabihin ang 'remember' at ang bagay na dapat kong tandaan.", \
+                   "Wala pa akong long-term memory, Sir."
+        lines = "\n".join(f"- {m['content']}  ({m['created']})" for m in items)
+        return f"**Long-term memory ({len(items)}):**\n{lines}", f"May {len(items)} na alaala, Sir."
+    if low in ("forget memories", "/forget", "clear long-term memory"):
+        delete_memories()
+        return "Nabura na ang lahat ng long-term memory, Sir.", "Nabura na ang lahat ng alaala, Sir."
+    if low.startswith("remember "):
+        note = text.strip()[9:].strip()
+        if not note:
+            return "Ano ang dapat kong tandaan, Sir?", "Ano ang dapat kong tandaan, Sir?"
+        if SENSITIVE_RE.search(note):
+            msg = ("Hindi ko sine-save ang mga password, API key, o sensitibong credential, Sir. "
+                   "Ilagay ang mga ito sa Codespaces Secrets.")
+            return msg, msg
+        add_memory(note)
+        return f"Noted, Sir. Tandaan ko na: {note}", "Noted, Sir. Naka-save na sa alaala."
+    return None
+
+
 def route(text: str) -> str:
     low = text.lower()
     scores = {}
@@ -665,8 +758,16 @@ def bridge_html(thinking: bool, reply_id: str, reply_text: str, voice_on: bool) 
             f'data-id="{reply_id}" data-text="{b64}" data-voice="{int(voice_on)}"></div>')
 
 
+def long_term_block() -> str:
+    items = list_memories()
+    if not items:
+        return ""
+    facts = "\n".join(f"- {m['content']}" for m in items[-30:])
+    return f"\n\nLong-term notes about Sir (use only if relevant):\n{facts}"
+
+
 def ask(client, agent, prompt, deep, history):
-    """Multi-turn memory gamit ang types.Content."""
+    """Multi-turn memory gamit ang types.Content, kasama ang long-term notes mula sa SQLite."""
     contents = []
     for m in history[-MEMORY_TURNS * 2:]:
         contents.append(types.Content(
@@ -675,7 +776,7 @@ def ask(client, agent, prompt, deep, history):
         ))
     contents.append(types.Content(role="user", parts=[types.Part.from_text(text=prompt)]))
 
-    system = f"{PERSONA}\n\nCurrent role: {AGENTS[agent]}\n\n{BASE_RULES}"
+    system = f"{PERSONA}\n\nCurrent role: {AGENTS[agent]}\n\n{BASE_RULES}{long_term_block()}"
     if deep:
         system += "\nThink through the problem thoroughly before giving the final answer."
 
@@ -716,11 +817,12 @@ def dashboard_html() -> str:
     circ = 2 * 3.14159 * 84
     offset = round(circ * (1 - health / 100), 1)
     lat_pct = max(5, 100 - min(s.latency, 5000) // 50)
-    ctx_pct = min(100, int(len(s.messages) / (MEMORY_TURNS * 2) * 100))
+    ctx_pct = min(100, int(len(s.messages) / max(1, MEMORY_TURNS * 2) * 100))
     sig_pct = 99 if online else 50
     load = min(99, s.tokens // 25) if s.tokens else 0
     status_cls = {"ONLINE": "ok", "ERROR": "bad", "NO KEY": "bad"}.get(s.api_status, "warn")
     utc = datetime.datetime.now(datetime.timezone.utc).strftime("%H:%M:%S UTC")
+    mem_count = len(list_memories())
 
     tele = "".join(
         f'<span class="{"p" if i % 2 else "c"}" style="--h:{20 + (i * 37) % 80}px;'
@@ -737,7 +839,7 @@ def dashboard_html() -> str:
         who = "SIR" if m["role"] == "user" else "JARVIS"
         body = escape(m["content"][:110]) + ("…" if len(m["content"]) > 110 else "")
         items += (f'<div class="sitem"><div class="sdot"></div><div><div class="stitle">{who}'
-                  f'<span>{escape(m.get("time", ""))}</span></div><div class="sbody">{body}</div></div></div>')
+                  f'<span>{escape(m.get("time") or "")}</span></div><div class="sbody">{body}</div></div></div>')
     if not items:
         items = ('<div class="sitem"><div class="sdot"></div><div class="sbody">'
                  'Walang aktibidad pa, Sir. Sabihin ang "Jarvis" o mag-type sa ibaba.</div></div>')
@@ -801,14 +903,14 @@ def dashboard_html() -> str:
               <span class="pill">ACTIVE</span>
             </div>
             <div class="btitle">CONTEXT MEMORY</div>
-            <div class="bsub">{len(s.messages)} Nachrichten gespeichert</div>
+            <div class="bsub">{len(s.messages)} mensahe · {mem_count} alaala</div>
             <div class="prog"><i class="m" style="width:{ctx_pct}%"></i></div>
             <div class="pmeta"><span>CAPACITY</span><span>{ctx_pct}%</span></div>
           </div>
           <div class="card bcard">
             <div class="bhead">
               <div class="bic"><svg viewBox="0 0 24 24"><path d="M4 10v4M8 7v10M12 4v16M16 8v8M20 10v4"/></svg></div>
-              <span class="pill">{s.api_status}</span>
+              <span class="pill">{escape(s.api_status)}</span>
             </div>
             <div class="btitle">VOICE ENGINE</div>
             <div class="bsub">Sprachinterface</div>
@@ -817,12 +919,8 @@ def dashboard_html() -> str:
           </div>
         </div>
         <div class="card stream">
-          <div class="shead">
-            <div>
-              <div class="stt">SIGNAL STREAM</div>
-              <div class="sts">Zusammengefasste Aktivität · huling 3 na palitan</div>
-            </div>
-          </div>
+          <div class="stt">SIGNAL STREAM</div>
+          <div class="sts">Huling 3 na palitan · naka-save sa SQLite</div>
           {items}
         </div>
       </div>
@@ -856,7 +954,7 @@ def dashboard_html() -> str:
           <div class="agentrow">
             <div class="av"></div>
             <div>
-              <div class="an">{s.agent.upper()}</div>
+              <div class="an">{escape(s.agent.upper())}</div>
               <div class="as">Status: <span style="color:#34f5c5">{status_cls.upper()}</span></div>
             </div>
           </div>
@@ -879,11 +977,13 @@ def dashboard_html() -> str:
 def build_log() -> str:
     if not st.session_state.messages:
         return "No conversation yet."
-    return "\n\n".join(f"[{m.get('time', '')}] {m['role'].upper()}: {m['content']}"
+    return "\n\n".join(f"[{m.get('time') or ''}] {m['role'].upper()}: {m['content']}"
                        for m in st.session_state.messages)
 
 
 def clear_memory():
+    """Binubura ang usapan sa screen at sa database. Hindi binubura ang long-term memory."""
+    clear_conversation()
     st.session_state.messages = []
     st.session_state.reply_id = ""
     st.session_state.reply_text = ""
@@ -892,9 +992,12 @@ def clear_memory():
 
 
 # ======================= SESSION =======================
-for k, v in {"messages": [], "reply_id": "", "reply_text": "", "api_status": "READY",
+for k, v in {"reply_id": "", "reply_text": "", "api_status": "READY",
              "latency": 0, "tokens": 0, "agent": "standby"}.items():
     st.session_state.setdefault(k, v)
+
+if "messages" not in st.session_state:
+    st.session_state.messages = load_messages()
 
 env_key = os.environ.get("GEMINI_API_KEY", "") or secret_key()
 api_key = env_key or st.session_state.get("api_key", "")
@@ -904,7 +1007,6 @@ voice_on = st.session_state.get("voice_on", True)
 st.markdown(CSS, unsafe_allow_html=True)
 md(RAIL_HTML)
 
-hud_slot = st.empty()
 components.html(VOICE_HTML, height=64)
 log_slot = st.container()
 bridge_slot = st.empty()
@@ -912,14 +1014,19 @@ bridge_slot = st.empty()
 user_text = st.chat_input("Sabihin ang 'Jarvis' o mag-type ng command...")
 
 if user_text:
-    client = genai.Client(api_key=api_key) if api_key else None
-
-    st.session_state.messages.append({"role": "user", "content": user_text, "agent": None, "time": now()})
+    t_now = now()
+    st.session_state.messages.append({"role": "user", "content": user_text, "agent": None, "time": t_now})
+    save_message("user", user_text, None, t_now)
     bridge_slot.markdown(bridge_html(True, st.session_state.reply_id, st.session_state.reply_text, voice_on),
                          unsafe_allow_html=True)
 
-    static_out = static_reply(user_text)
-    if static_out is not None:
+    mem_out = memory_reply(user_text)
+    static_out = None if mem_out else static_reply(user_text)
+    client = genai.Client(api_key=api_key) if api_key else None
+
+    if mem_out is not None:
+        reply, spoken, agent = mem_out[0], mem_out[1], "memory"
+    elif static_out is not None:
         reply, spoken, agent = static_out, STATIC_SPOKEN, "system"
     elif client is None:
         reply = ("Sir, kailangan ko ng Gemini API key. I-click ang maliit na arrow sa kaliwang ibaba "
@@ -943,7 +1050,9 @@ if user_text:
         spoken = reply
 
     st.session_state.agent = agent
-    st.session_state.messages.append({"role": "assistant", "content": reply, "agent": agent, "time": now()})
+    t_reply = now()
+    st.session_state.messages.append({"role": "assistant", "content": reply, "agent": agent, "time": t_reply})
+    save_message("assistant", reply, agent, t_reply)
     st.session_state.reply_id = uuid.uuid4().hex
     st.session_state.reply_text = spoken
 
@@ -965,7 +1074,7 @@ with st.expander("›"):
     st.toggle("🔊 Voice output", value=True, key="voice_on")
     c1, c2 = st.columns(2)
     with c1:
-        st.button("🗑 Clear Memory", on_click=clear_memory, use_container_width=True)
+        st.button("🗑 Clear Chat", on_click=clear_memory, use_container_width=True)
     with c2:
         st.download_button("📥 Download Log", data=build_log(), file_name="jarvis_log.txt",
                            mime="text/plain", use_container_width=True, key="dl_log")
