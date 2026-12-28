@@ -1,1 +1,1 @@
-pip install -U google-genai vosk sounddevice pyttsx3 pillow
+python -m pip install -r requirements.txt
