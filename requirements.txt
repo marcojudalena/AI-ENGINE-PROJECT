@@ -1,1 +1,1 @@
-pip install -U streamlit google-genai
+pip install -U google-genai vosk sounddevice pyttsx3 pillow
