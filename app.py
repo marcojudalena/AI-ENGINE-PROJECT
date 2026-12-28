@@ -4,13 +4,14 @@ import os
 import re
 import time
 import uuid
+from html import escape
 
 import streamlit as st
 import streamlit.components.v1 as components
 from google import genai
 from google.genai import types
 
-st.set_page_config(page_title="J.A.R.V.I.S.", page_icon="⚡", layout="centered",
+st.set_page_config(page_title="J.A.R.V.I.S.", page_icon="⚡", layout="wide",
                    initial_sidebar_state="collapsed")
 
 # ======================= CONFIG =======================
@@ -174,176 +175,272 @@ WELCOME = "Systems online, Sir. Say 'Jarvis' followed by your command, or type /
 # ======================= STYLES =======================
 CSS = """
 <style>
-@import url('https://fonts.googleapis.com/css2?family=Orbitron:wght@500;700&family=Exo+2:wght@400;500;600&display=swap');
+@import url('https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500&display=swap');
 :root { color-scheme: dark; }
-html, body { background: #050a14 !important; }
+html, body { background: #060b14 !important; }
 .stApp, [data-testid="stAppViewContainer"], [data-testid="stMain"], [data-testid="stMainBlockContainer"],
-.main, .block-container { background: transparent !important; }
-.stApp { font-family: 'Exo 2', sans-serif; color: #e8fbff; }
+.main { background: transparent !important; }
+.stApp { font-family: 'Inter', system-ui, sans-serif; color: #e6f7ff; }
 
 header, [data-testid="stHeader"], [data-testid="stToolbar"], [data-testid="stDecoration"],
 [data-testid="stSidebar"], [data-testid="collapsedControl"], [data-testid="stStatusWidget"],
 #MainMenu, footer { display: none !important; }
 
-.block-container { position: relative; z-index: 2; max-width: 1040px; padding-top: 0.8rem; padding-bottom: 7rem; }
-[data-testid="stBottom"], [data-testid="stBottom"] > div,
-[data-testid="stBottomBlockContainer"], [data-testid="stBottomBlockContainer"] > div {
-  background: transparent !important; }
-[data-testid="stBottom"] { background: linear-gradient(180deg, rgba(5,10,20,0), rgba(5,10,20,.95) 55%) !important; }
+.block-container { position: relative; z-index: 2; padding: 18px 28px 130px 96px !important; max-width: 1480px !important; }
 
-/* ---------- BACKGROUND: grid, scan, arc reactor rings ---------- */
-body::before { content: ""; position: fixed; inset: 0; z-index: 0; pointer-events: none;
-  background-image: linear-gradient(rgba(0,240,255,.05) 1px, transparent 1px),
-                    linear-gradient(90deg, rgba(0,240,255,.05) 1px, transparent 1px);
-  background-size: 48px 48px; }
-body::after { content: ""; position: fixed; inset: 0; z-index: 0; pointer-events: none;
-  background: radial-gradient(ellipse at 50% 35%, rgba(0,240,255,.10) 0%, rgba(5,10,20,0) 55%),
-              repeating-linear-gradient(0deg, rgba(0,240,255,.025) 0 1px, transparent 1px 4px); }
-.bgr { position: fixed; left: 50%; top: 42%; width: 760px; height: 760px; transform: translate(-50%, -50%);
-  pointer-events: none; z-index: 0; }
-.bgr i { position: absolute; border-radius: 50%; border: 1px solid rgba(0,240,255,.18); inset: 0; }
-.bgr i:nth-child(1) { inset: 0; border-top-color: rgba(0,240,255,.7); animation: spin 26s linear infinite; }
-.bgr i:nth-child(2) { inset: 90px; border-left-color: rgba(255,122,24,.45); animation: spinrev 18s linear infinite; }
-.bgr i:nth-child(3) { inset: 200px; border-style: dashed; animation: spin 40s linear infinite; }
+body::before { content: ""; position: fixed; inset: 0; pointer-events: none; z-index: 0;
+  background: radial-gradient(ellipse at 60% 0%, rgba(0,240,255,.08), transparent 50%),
+              radial-gradient(ellipse at 95% 100%, rgba(217,70,239,.05), transparent 45%); }
 
-/* ---------- HEADER ---------- */
-.hud-top { display: flex; justify-content: space-between; align-items: flex-start; gap: 12px; margin-bottom: 12px; }
-.hello { font-family: 'Exo 2', sans-serif; font-size: 40px; font-weight: 600; color: #f2fdff;
-  letter-spacing: .5px; text-shadow: 0 0 18px rgba(0,240,255,.35); line-height: 1.1; }
-.hello em { font-style: normal; color: #00f0ff; }
-.sub { font-size: 14px; color: #7fb9c6; letter-spacing: 1px; margin-top: 4px; }
-.live { font-family: 'Orbitron', sans-serif; color: #e8f6ff; font-size: 12px; letter-spacing: 2px;
-  border: 1px solid rgba(0,240,255,.6); border-radius: 8px; padding: 9px 14px; background: rgba(4,16,30,.6);
-  box-shadow: 0 0 18px rgba(0,240,255,.35); backdrop-filter: blur(10px); white-space: nowrap; }
-.live i { display: inline-block; width: 8px; height: 8px; border-radius: 50%; background: #ff3b3b;
-  margin-right: 9px; box-shadow: 0 0 10px #ff3b3b; animation: blink 1.2s infinite; vertical-align: middle; }
-@keyframes blink { 50% { opacity: .2; } }
+/* ---------- LEFT ICON RAIL ---------- */
+.rail { position: fixed; left: 0; top: 0; bottom: 0; width: 72px; z-index: 50; background: #070d18;
+  border-right: 1px solid rgba(0,240,255,.10); display: flex; flex-direction: column; align-items: center;
+  padding-top: 16px; gap: 14px; }
+.logo { width: 42px; height: 42px; border-radius: 12px; border: 1px solid rgba(0,240,255,.35);
+  display: flex; align-items: center; justify-content: center; color: #00f0ff; background: rgba(0,240,255,.06);
+  box-shadow: 0 0 16px rgba(0,240,255,.2); font-weight: 700; font-size: 18px; }
+.ico { width: 40px; height: 40px; border-radius: 10px; display: flex; align-items: center; justify-content: center;
+  color: #5d7a8c; }
+.ico.on { background: rgba(0,240,255,.12); color: #00f0ff; box-shadow: 0 0 14px rgba(0,240,255,.25); }
+.ico svg { width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-width: 1.8; }
 
-/* ---------- GLASS PANELS ---------- */
-.hud-grid { position: relative; z-index: 1; display: grid; grid-template-columns: 1fr 1.25fr 1fr; gap: 14px;
-  margin-bottom: 18px; }
-.col { display: flex; flex-direction: column; gap: 14px; }
-.panel { background: rgba(8,22,40,.55); border: 1px solid rgba(0,240,255,.25); border-radius: 14px;
-  backdrop-filter: blur(12px); -webkit-backdrop-filter: blur(12px); padding: 14px 16px;
-  box-shadow: 0 0 22px rgba(0,240,255,.10); }
-.ptitle { font-family: 'Orbitron', sans-serif; font-size: 11px; letter-spacing: 2px; color: #8fe7f5;
-  margin-bottom: 10px; }
-.row { display: flex; justify-content: space-between; align-items: center; font-size: 14px; color: #a9dfe9;
-  padding: 6px 0; border-bottom: 1px solid rgba(0,240,255,.10); }
-.row:last-child { border-bottom: none; }
-.row b { color: #00f0ff; font-weight: 600; }
-.row b.ok { color: #39ffb0; } .row b.bad { color: #ff5d5d; } .row b.warn { color: #ffb347; }
-.agent { font-family: 'Orbitron', sans-serif; color: #ffb347; font-size: 14px; letter-spacing: 2px; }
+/* ---------- TOP BAR ---------- */
+.top { display: flex; justify-content: space-between; align-items: center; gap: 12px;
+  padding-bottom: 14px; border-bottom: 1px solid rgba(0,240,255,.10); }
+.crumb { font-size: 13px; letter-spacing: 2px; color: #00f0ff; font-family: 'JetBrains Mono', monospace; }
+.crumb2 { font-size: 12px; color: #6f8799; margin-top: 3px; }
+.top-r { display: flex; gap: 10px; align-items: center; }
+.badge { display: inline-flex; align-items: center; gap: 8px; font-family: 'JetBrains Mono', monospace;
+  font-size: 11px; letter-spacing: 1.5px; color: #8fe7f5; border: 1px solid rgba(0,240,255,.25);
+  border-radius: 10px; padding: 8px 12px; background: rgba(8,20,36,.7); }
+.badge i { width: 7px; height: 7px; border-radius: 50%; background: #34f5c5; box-shadow: 0 0 8px #34f5c5; }
 
-/* ---------- GAUGE ---------- */
-.gauge { --p: 0; width: 150px; height: 150px; margin: 6px auto 12px; border-radius: 50%; position: relative;
-  background: conic-gradient(#00f0ff calc(var(--p) * 1%), rgba(0,240,255,.12) 0); }
-.gauge::before { content: ""; position: absolute; inset: 12px; border-radius: 50%; background: #061223; }
-.gauge span { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center;
-  font-family: 'Orbitron', sans-serif; font-size: 26px; color: #f2fdff; text-shadow: 0 0 12px rgba(0,240,255,.7); }
+/* ---------- HERO ---------- */
+.hero { margin-top: 26px; }
+.eyebrow { font-family: 'JetBrains Mono', monospace; font-size: 11px; letter-spacing: 3px; color: #00f0ff; }
+h1 { font-size: 44px; font-weight: 700; color: #f4fdff; margin: 8px 0 6px; letter-spacing: -.5px; }
+h1 span { background: linear-gradient(90deg, #34f5c5, #00f0ff 45%, #d946ef); -webkit-background-clip: text;
+  background-clip: text; color: transparent; }
+.hero p { color: #7f94a6; font-size: 15px; margin: 0; }
 
-/* ---------- EQUALIZER ---------- */
-.eq { display: flex; align-items: flex-end; justify-content: center; gap: 3px; height: 70px; }
-.eq span { width: 4px; height: var(--h); border-radius: 2px; background: linear-gradient(#7dffd8, #00b8d4);
-  transform-origin: bottom; animation: eqp var(--d) ease-in-out infinite alternate; animation-play-state: paused; }
-@keyframes eqp { from { transform: scaleY(.25); } to { transform: scaleY(1); } }
+/* ---------- LAYOUT ---------- */
+.grid { display: grid; grid-template-columns: minmax(0, 1fr) 320px; gap: 16px; margin-top: 22px; }
+.main, .side { display: flex; flex-direction: column; gap: 16px; min-width: 0; }
+.card { background: rgba(11,18,32,.84); border: 1px solid rgba(0,240,255,.2); border-radius: 16px;
+  padding: 18px; backdrop-filter: blur(12px); -webkit-backdrop-filter: blur(12px);
+  box-shadow: 0 0 30px rgba(0,240,255,.06); }
 
-/* ---------- ARC REACTOR (center) ---------- */
-.center { display: flex; flex-direction: column; align-items: center; justify-content: center;
-  background: rgba(8,22,40,.35); border: 1px solid rgba(0,240,255,.2); border-radius: 16px;
-  backdrop-filter: blur(10px); -webkit-backdrop-filter: blur(10px); padding: 18px 10px; min-height: 360px; }
-.reactor { --c: #00f0ff; --s: 9s; --p: 2.6s; position: relative; width: 250px; height: 250px; }
-.reactor .rr { position: absolute; border-radius: 50%; }
-.reactor .r1 { inset: 0; border: 3px solid transparent; border-top-color: var(--c); border-bottom-color: var(--c);
-  animation: spin var(--s) linear infinite; filter: drop-shadow(0 0 6px var(--c)); }
-.reactor .r2 { inset: 22px; border: 2px solid transparent; border-left-color: #ff7a18; border-right-color: #ff7a18;
-  animation: spinrev calc(var(--s) * .8) linear infinite; }
-.reactor .r3 { inset: 46px; border: 1px dashed rgba(0,240,255,.6); animation: spin calc(var(--s) * 2) linear infinite; }
-.reactor .r4 { inset: -14px; border: 1px solid transparent; border-left-color: rgba(0,240,255,.45);
-  animation: spin calc(var(--s) * 1.5) linear infinite; }
-.reactor .core { inset: 78px; border-radius: 50%; background: radial-gradient(circle at 45% 40%, #ffffff 0%,
-  var(--c) 40%, rgba(0,240,255,.2) 70%, transparent 74%); box-shadow: 0 0 50px var(--c);
-  animation: pulse var(--p) ease-in-out infinite; }
-body.jstate-listening .reactor { --s: 4s; --p: 1.5s; }
-body.jstate-thinking .reactor  { --s: 1.4s; --p: .6s; --c: #ff7a18; }
-body.jstate-speaking .reactor  { --s: 2.2s; --p: .9s; --c: #7dffd8; }
-@keyframes spin { to { transform: rotate(360deg); } }
-@keyframes spinrev { to { transform: rotate(-360deg); } }
-@keyframes pulse { 0%,100% { transform: scale(1); } 50% { transform: scale(1.1); } }
+/* ---------- BRAIN CARD ---------- */
+.brain-card { padding: 0; overflow: hidden; }
+.cv-head { display: flex; justify-content: space-between; align-items: flex-start; padding: 18px 18px 0; }
+.cv-title { font-family: 'JetBrains Mono', monospace; font-size: 12px; letter-spacing: 2px; color: #00f0ff; }
+.cv-title i { display: inline-block; width: 7px; height: 7px; border-radius: 50%; background: #00f0ff;
+  margin-right: 8px; box-shadow: 0 0 8px #00f0ff; }
+.cv-sub { font-size: 13px; color: #6f8799; margin-top: 4px; }
+.chip { display: none; font-family: 'JetBrains Mono', monospace; font-size: 11px; letter-spacing: 2px;
+  padding: 7px 10px; border: 1px solid rgba(0,240,255,.4); border-radius: 8px; color: #34f5c5; }
+.ci { display: inline-block; }
+body.jstate-listening .ci, body.jstate-thinking .ci, body.jstate-speaking .ci { display: none; }
+body.jstate-listening .cl, body.jstate-thinking .ct, body.jstate-speaking .cs { display: inline-block; }
+.ct { color: #ffb347 !important; border-color: rgba(255,122,24,.5) !important; }
 
-.lbl { display: none; font-family: 'Orbitron', sans-serif; font-size: 12px; letter-spacing: 3px; color: #9ff4ff;
-  text-shadow: 0 0 10px rgba(0,240,255,.6); margin-top: 14px; text-align: center; }
-.lbl-idle { display: block; }
-body.jstate-listening .lbl-idle, body.jstate-thinking .lbl-idle, body.jstate-speaking .lbl-idle { display: none; }
-body.jstate-listening .lbl-listening, body.jstate-thinking .lbl-thinking,
-body.jstate-speaking .lbl-speaking { display: block; }
-body.jstate-thinking .lbl-thinking { color: #ffb347; }
+.brain-wrap { position: relative; height: 400px; display: flex; align-items: center; justify-content: center; }
+.brain-wrap::before { content: ""; position: absolute; width: 420px; height: 420px; border-radius: 50%;
+  background: radial-gradient(circle, rgba(0,240,255,.20), transparent 65%); }
+.brain { position: relative; width: 520px; max-width: 92%; height: auto; overflow: visible;
+  filter: drop-shadow(0 0 6px rgba(0,240,255,.6)); animation: float 6s ease-in-out infinite; }
+@keyframes float { 50% { transform: translateY(-6px); } }
+.outline { animation: op 4s ease-in-out infinite; }
+@keyframes op { 50% { opacity: .55; } }
+.n { fill: #00f0ff; transform-box: fill-box; transform-origin: center; animation: pn 2.4s ease-in-out infinite; }
+@keyframes pn { 50% { transform: scale(1.9); opacity: .35; } }
+.scan { animation: scan 3.2s linear infinite; }
+@keyframes scan { 0% { transform: translateY(40px); opacity: 0; } 10% { opacity: 1; }
+  90% { opacity: 1; } 100% { transform: translateY(230px); opacity: 0; } }
+body.jstate-listening .scan { animation-duration: 2s; }
+body.jstate-thinking .scan { animation-duration: 1s; }
+body.jstate-speaking .scan { animation-duration: 1.6s; }
+body.jstate-thinking .n { animation-duration: .6s; }
+body.jstate-speaking .n { animation-duration: 1s; }
+body.jstate-thinking .brain { animation-duration: 2s; }
+body.jstate-listening .brain { animation-duration: 4s; }
+body.jstate-speaking .brain { animation-duration: 3s; }
 
-/* ---------- ANIMATION STATES (galing sa voice bridge) ---------- */
-body.jstate-listening .eq span, body.jstate-thinking .eq span, body.jstate-speaking .eq span {
-  animation-play-state: running; }
-body.jstate-thinking .eq span { background: linear-gradient(#ffb347, #ff7a18); animation-duration: .35s !important; }
-body.jstate-speaking .eq span { animation-duration: .18s !important; }
-body.jstate-listening .eq span { animation-duration: .7s !important; }
+.cv-foot { display: flex; align-items: center; gap: 22px; border-top: 1px solid rgba(0,240,255,.12);
+  padding: 14px 18px; background: rgba(5,9,18,.6); }
+.fl { font-family: 'JetBrains Mono', monospace; font-size: 10px; letter-spacing: 2px; color: #6f8799; }
+.fv { font-size: 20px; font-weight: 600; color: #f4fdff; margin-top: 4px; }
+.fv small { font-size: 11px; color: #34f5c5; letter-spacing: 1px; margin-left: 6px; }
+.fdiv { width: 1px; height: 42px; background: rgba(0,240,255,.12); }
+.eqm { display: flex; align-items: flex-end; gap: 3px; height: 26px; margin-top: 6px; }
+.eqm span { width: 3px; height: var(--h); border-radius: 2px; background: #00e5ff; transform-origin: bottom;
+  animation: tb var(--d) ease-in-out infinite alternate; }
+body.jstate-thinking .eqm span { background: #ff9a4d; animation-duration: .3s !important; }
+body.jstate-speaking .eqm span { background: #d946ef; animation-duration: .18s !important; }
+body.jstate-listening .eqm span { animation-duration: .6s !important; }
+@keyframes tb { from { transform: scaleY(.35); } to { transform: scaleY(1); } }
 
-/* ---------- MIC FRAME ---------- */
-iframe[title="st.iframe"] { background: transparent !important; }
+/* ---------- BENTO ---------- */
+.bento { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 16px; }
+.bcard { padding: 16px; }
+.bhead { display: flex; justify-content: space-between; align-items: flex-start; }
+.bic { width: 36px; height: 36px; border-radius: 10px; display: flex; align-items: center; justify-content: center;
+  background: rgba(0,240,255,.08); color: #00f0ff; }
+.bic svg { width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-width: 1.8; }
+.pill { font-family: 'JetBrains Mono', monospace; font-size: 10px; letter-spacing: 1.5px; color: #34f5c5; }
+.pill::before { content: "● "; }
+.btitle { font-weight: 600; font-size: 13px; letter-spacing: 1.5px; color: #f1fbff; margin-top: 14px; }
+.bsub { font-size: 13px; color: #7f94a6; margin-top: 3px; }
+.prog { height: 4px; border-radius: 4px; background: rgba(255,255,255,.07); margin-top: 14px; overflow: hidden; }
+.prog i { display: block; height: 100%; border-radius: 4px; background: linear-gradient(90deg, #00f0ff, #22d3ee); }
+.prog i.m { background: linear-gradient(90deg, #d946ef, #00f0ff); }
+.pmeta { display: flex; justify-content: space-between; font-family: 'JetBrains Mono', monospace;
+  font-size: 10px; letter-spacing: 1px; color: #6f8799; margin-top: 6px; }
+
+/* ---------- SIGNAL STREAM ---------- */
+.stream { padding: 16px 18px; }
+.shead { display: flex; justify-content: space-between; align-items: center; }
+.stt { font-family: 'JetBrains Mono', monospace; font-size: 12px; letter-spacing: 2px; color: #e6f7ff; }
+.sts { font-size: 12px; color: #6f8799; margin-top: 3px; }
+.sitem { display: flex; gap: 12px; padding: 10px 0; border-top: 1px solid rgba(0,240,255,.08); }
+.sdot { width: 8px; height: 8px; border-radius: 50%; background: #00f0ff; margin-top: 6px;
+  box-shadow: 0 0 10px #00f0ff; flex: none; }
+.stitle { font-size: 14px; font-weight: 600; color: #f1fbff; }
+.stitle span { font-family: 'JetBrains Mono', monospace; font-size: 11px; color: #6f8799; margin-left: 10px; }
+.sbody { font-size: 13px; color: #9fb3c4; margin-top: 3px; line-height: 1.5; }
+
+/* ---------- RIGHT TELEMETRY ---------- */
+.ptitle { display: flex; justify-content: space-between; align-items: center; font-family: 'JetBrains Mono', monospace;
+  font-size: 12px; letter-spacing: 2px; color: #e6f7ff; }
+.ptitle svg { width: 16px; height: 16px; fill: none; stroke: #00f0ff; stroke-width: 1.8; }
+.gwrap { position: relative; width: 200px; height: 200px; margin: 10px auto 0; }
+.gwrap svg { width: 200px; height: 200px; transform: rotate(-90deg); }
+.gval { position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center;
+  justify-content: center; }
+.gval b { font-size: 42px; font-weight: 700; color: #f4fdff; }
+.gval b small { font-size: 18px; color: #00f0ff; }
+.gval span { font-family: 'JetBrains Mono', monospace; font-size: 10px; letter-spacing: 2px; color: #6f8799; }
+.sb { margin-top: 12px; }
+.sbr { display: flex; justify-content: space-between; font-size: 12px; color: #9fb3c4; }
+.track { height: 5px; border-radius: 5px; background: rgba(255,255,255,.07); margin-top: 6px; overflow: hidden; }
+.track i { display: block; height: 100%; border-radius: 5px; background: linear-gradient(90deg, #00f0ff, #d946ef); }
+.tbars { display: flex; align-items: flex-end; gap: 4px; height: 110px; margin-top: 16px; }
+.tbars span { flex: 1; height: var(--h); border-radius: 3px 3px 0 0; background: #00f0ff;
+  box-shadow: 0 0 8px rgba(0,240,255,.4); transform-origin: bottom; animation: tb var(--d) ease-in-out infinite alternate; }
+.tbars span.p { background: #c026d3; box-shadow: 0 0 8px rgba(217,70,239,.45); }
+.tlab { display: flex; justify-content: space-between; font-family: 'JetBrains Mono', monospace;
+  font-size: 10px; color: #6f8799; margin-top: 8px; }
+.tag { font-family: 'JetBrains Mono', monospace; font-size: 9px; letter-spacing: 1.5px; color: #8fe7f5;
+  border: 1px solid rgba(0,240,255,.25); border-radius: 6px; padding: 3px 6px; }
+.agentrow { display: flex; align-items: center; gap: 12px; margin-top: 12px; }
+.av { width: 40px; height: 40px; border-radius: 50%; background: linear-gradient(135deg, #00f0ff, #d946ef);
+  box-shadow: 0 0 14px rgba(217,70,239,.35); flex: none; }
+.an { font-weight: 600; font-size: 14px; color: #f1fbff; }
+.as { font-size: 12px; color: #7f94a6; margin-top: 2px; }
+.secbox { display: flex; gap: 12px; align-items: center; border: 1px solid rgba(0,240,255,.2);
+  border-radius: 12px; padding: 12px; margin-top: 12px; background: rgba(5,9,18,.6); }
+.secbox .sic { width: 36px; height: 36px; border-radius: 10px; background: rgba(52,245,197,.1);
+  display: flex; align-items: center; justify-content: center; color: #34f5c5; flex: none; }
+.secbox .sic svg { width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-width: 1.8; }
+.secbox b { font-size: 13px; color: #f1fbff; }
+.secbox p { font-size: 12px; color: #7f94a6; margin: 3px 0 0; }
 
 /* ---------- CHAT (glass) ---------- */
-[data-testid="stChatMessage"] { background: rgba(6,18,34,.6) !important; backdrop-filter: blur(14px);
-  -webkit-backdrop-filter: blur(14px); border: 1px solid rgba(0,240,255,.25);
-  border-left: 3px solid #00f0ff; border-radius: 14px; box-shadow: 0 0 18px rgba(0,240,255,.10); }
+[data-testid="stChatMessage"] { background: rgba(11,18,32,.75) !important; backdrop-filter: blur(14px);
+  -webkit-backdrop-filter: blur(14px); border: 1px solid rgba(0,240,255,.2);
+  border-left: 3px solid #00f0ff; border-radius: 14px; }
 [data-testid="stMarkdownContainer"] p, [data-testid="stMarkdownContainer"] li {
-  color: #eafcff; font-size: 17px; line-height: 1.65; }
-[data-testid="stCaptionContainer"] p { color: #ffb347 !important; font-family: 'Orbitron', sans-serif;
-  letter-spacing: 2px; font-size: 12px !important; }
-[data-testid="stChatInput"] { background: rgba(6,18,34,.8) !important; border: 1px solid rgba(0,240,255,.7) !important;
-  border-radius: 14px !important; backdrop-filter: blur(12px); -webkit-backdrop-filter: blur(12px);
-  box-shadow: 0 0 18px rgba(0,240,255,.25) !important; }
+  color: #eafcff; font-size: 16px; line-height: 1.65; }
+[data-testid="stCaptionContainer"] p { color: #ffb347 !important; font-family: 'JetBrains Mono', monospace;
+  letter-spacing: 1.5px; font-size: 11px !important; }
+[data-testid="stBottom"], [data-testid="stBottom"] > div,
+[data-testid="stBottomBlockContainer"], [data-testid="stBottomBlockContainer"] > div { background: transparent !important; }
+[data-testid="stBottom"] { background: linear-gradient(180deg, rgba(6,11,20,0), rgba(6,11,20,.96) 45%) !important; }
+[data-testid="stBottomBlockContainer"] { padding-left: 96px !important; max-width: 1480px !important; }
+[data-testid="stChatInput"] { background: rgba(11,18,32,.85) !important; border: 1px solid rgba(0,240,255,.5) !important;
+  border-radius: 14px !important; box-shadow: 0 0 18px rgba(0,240,255,.15) !important; }
 [data-testid="stChatInput"] div { background-color: transparent !important; }
 [data-testid="stChatInput"] textarea { background: transparent !important; color: #d6fbff !important;
-  font-family: 'Exo 2', sans-serif !important; font-size: 17px !important; caret-color: #00f0ff; }
-[data-testid="stChatInput"] textarea::placeholder { color: #5fb8c9 !important; opacity: 1; }
+  font-family: 'Inter', sans-serif !important; font-size: 16px !important; caret-color: #00f0ff; }
+[data-testid="stChatInput"] textarea::placeholder { color: #5d7a8c !important; opacity: 1; }
 [data-testid="stChatInput"] button { color: #00f0ff !important; }
 
-/* ---------- FADED ARROW (kaliwa, maliit): API KEY LANG ANG LUMABAS ---------- */
-[data-testid="stExpander"] { position: fixed !important; left: 10px !important; top: 90px !important;
-  width: 300px !important; z-index: 9999 !important; background: transparent !important;
+/* ---------- FADED ARROW, KALIWANG IBABA: API KEY AT CONTROLS LANG ---------- */
+[data-testid="stExpander"] { position: fixed !important; left: 90px !important; bottom: 14px !important;
+  width: 280px !important; z-index: 9999 !important; background: transparent !important;
   border: none !important; box-shadow: none !important; }
 [data-testid="stExpander"] summary { width: fit-content; padding: 0 4px !important; min-height: 0 !important; }
 [data-testid="stExpander"] summary svg { display: none !important; }
-[data-testid="stExpander"] summary p { font-size: 14px !important; color: rgba(120,160,175,.35) !important;
+[data-testid="stExpander"] summary p { font-size: 15px !important; color: rgba(120,150,170,.3) !important;
   margin: 0 !important; line-height: 1 !important; }
-[data-testid="stExpander"] summary:hover p { color: rgba(120,160,175,.8) !important; }
-[data-testid="stExpanderDetails"] { background: rgba(6,18,34,.92) !important; backdrop-filter: blur(10px);
-  border: 1px solid rgba(0,240,255,.25) !important; border-radius: 12px; padding: 12px; }
+[data-testid="stExpander"] summary:hover p { color: rgba(120,150,170,.75) !important; }
+[data-testid="stExpanderDetails"] { background: rgba(11,18,32,.96) !important; backdrop-filter: blur(10px);
+  border: 1px solid rgba(0,240,255,.22) !important; border-radius: 12px; padding: 12px; }
 [data-testid="stExpanderDetails"] label, [data-testid="stExpanderDetails"] p {
   color: #9fe9ff !important; font-size: 13px !important; }
-[data-testid="stExpanderDetails"] input {
-  background: #06121f !important; color: #d8fbff !important; border: 1px solid rgba(0,240,255,.4) !important; }
+[data-testid="stExpanderDetails"] input { background: #06121f !important; color: #d8fbff !important;
+  border: 1px solid rgba(0,240,255,.35) !important; }
 [data-testid="stExpanderDetails"] button { background: rgba(0,240,255,.08) !important; color: #00f0ff !important;
-  border: 1px solid rgba(0,240,255,.6) !important; font-size: 12px !important; }
+  border: 1px solid rgba(0,240,255,.5) !important; font-size: 12px !important; }
 
-@media (max-width: 820px) {
-  .hud-grid { grid-template-columns: 1fr; }
-  .hello { font-size: 28px; }
-  [data-testid="stExpander"] { top: 60px !important; }
+@media (max-width: 1100px) {
+  .grid { grid-template-columns: 1fr; }
+  .bento { grid-template-columns: 1fr; }
+  .block-container { padding-left: 84px !important; }
 }
 </style>
 """
+
+RAIL_HTML = """
+<div class="rail">
+  <div class="logo">J</div>
+  <div class="ico on"><svg viewBox="0 0 24 24"><rect x="3" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="3" width="7" height="7" rx="1.5"/><rect x="3" y="14" width="7" height="7" rx="1.5"/><rect x="14" y="14" width="7" height="7" rx="1.5"/></svg></div>
+  <div class="ico"><svg viewBox="0 0 24 24"><rect x="6" y="6" width="12" height="12" rx="2"/><path d="M9 2v4M15 2v4M9 18v4M15 18v4M2 9h4M2 15h4M18 9h4M18 15h4"/></svg></div>
+  <div class="ico"><svg viewBox="0 0 24 24"><path d="M3 12h4l3-8 4 16 3-8h4"/></svg></div>
+</div>
+"""
+
+# Utak: 10 node sa loob ng SVG
+BRAIN_NODES = [(140, 120), (120, 170), (170, 150), (260, 120), (280, 170),
+               (230, 150), (200, 90), (200, 200), (150, 240), (250, 240)]
+NODE_SVG = "".join(
+    f'<circle class="n" cx="{x}" cy="{y}" r="3.6" style="animation-delay:{i * 0.25:.2f}s"/>'
+    for i, (x, y) in enumerate(BRAIN_NODES)
+)
+
+BRAIN_SVG = (
+    '<svg class="brain" viewBox="0 0 400 300" aria-hidden="true">'
+    '<defs><linearGradient id="bgl" x1="0" y1="0" x2="1" y2="1">'
+    '<stop offset="0" stop-color="#00f0ff"/><stop offset="1" stop-color="#d946ef"/></linearGradient></defs>'
+    '<g class="outline" fill="none" stroke="url(#bgl)" stroke-width="1.6">'
+    '<path d="M200 58 C150 28 84 48 74 108 C44 126 52 186 82 198 C76 250 132 282 200 266"/>'
+    '<path d="M200 58 C250 28 316 48 326 108 C356 126 348 186 318 198 C324 250 268 282 200 266"/>'
+    '<path d="M120 110 C140 130 150 150 140 180"/><path d="M280 110 C260 130 250 150 260 180"/>'
+    '<path d="M110 160 C140 150 160 170 190 160"/><path d="M290 160 C260 150 240 170 210 160"/>'
+    '<path d="M130 230 C160 215 180 240 200 226"/><path d="M270 230 C240 215 220 240 200 226"/>'
+    '</g>'
+    '<g fill="none" stroke="rgba(217,70,239,.55)" stroke-width="1.2" stroke-dasharray="6 6">'
+    '<path d="M90 150 L150 150 L180 120"/><path d="M310 150 L250 150 L220 120"/>'
+    '<path d="M140 240 L170 200 L200 200"/><path d="M260 240 L230 200 L200 200"/>'
+    '</g>'
+    '<path d="M200 58 L200 266" fill="none" stroke="rgba(0,240,255,.35)" stroke-dasharray="4 6"/>'
+    f'<g class="nodes">{NODE_SVG}</g>'
+    '<rect class="scan" x="60" y="40" width="280" height="2" fill="#00f0ff"/>'
+    '</svg>'
+)
 
 # ======================= VOICE + BRIDGE (browser side) =======================
 VOICE_HTML = r"""
 <!DOCTYPE html>
 <html><head><meta charset="utf-8">
 <style>
-@import url('https://fonts.googleapis.com/css2?family=Orbitron:wght@500;700&family=Exo+2:wght@400;600&display=swap');
-html, body { margin:0; background:transparent; overflow:hidden; font-family:'Exo 2', sans-serif; }
-#mic { display:block; margin:0 auto; padding:9px 20px; border-radius:12px; border:1px solid #00f0ff;
-  background:rgba(2,12,22,.6); color:#00f0ff; font-family:Orbitron, monospace; letter-spacing:3px; font-size:12px;
-  cursor:pointer; box-shadow:0 0 18px rgba(0,240,255,.35); }
-#mic:hover { background:rgba(0,240,255,.15); }
-#msg { text-align:center; color:#7ef6ff; font-size:14px; min-height:18px; margin-top:6px; }
+@import url('https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@500&family=Inter:wght@400;600&display=swap');
+html, body { margin:0; background:transparent; overflow:hidden; font-family:'Inter', sans-serif; }
+#mic { display:block; margin:0 auto; padding:9px 20px; border-radius:10px; border:1px solid #00f0ff;
+  background:rgba(6,14,26,.7); color:#00f0ff; font-family:'JetBrains Mono', monospace; letter-spacing:2px; font-size:12px;
+  cursor:pointer; box-shadow:0 0 18px rgba(0,240,255,.3); }
+#mic:hover { background:rgba(0,240,255,.14); }
+#msg { text-align:center; color:#7ef6ff; font-size:13px; min-height:18px; margin-top:6px; }
 </style></head>
 <body>
 <button id="mic">🎙  TAP TO ACTIVATE MIC</button>
@@ -562,10 +659,10 @@ def parse_command(text: str):
     return None, text.strip()
 
 
-def bridge_html(thinking: bool, reply_id: str, reply_text: str) -> str:
+def bridge_html(thinking: bool, reply_id: str, reply_text: str, voice_on: bool) -> str:
     b64 = base64.b64encode(reply_text.encode("utf-8")).decode("ascii")
     return (f'<div id="jarvis-bridge" style="display:none" data-thinking="{int(thinking)}" '
-            f'data-id="{reply_id}" data-text="{b64}" data-voice="1"></div>')
+            f'data-id="{reply_id}" data-text="{b64}" data-voice="{int(voice_on)}"></div>')
 
 
 def ask(client, agent, prompt, deep, history):
@@ -612,55 +709,167 @@ def render_history(messages):
             st.markdown(m["content"])
 
 
-def hud_html() -> str:
+def dashboard_html() -> str:
     s = st.session_state
+    online = s.api_status == "ONLINE"
+    health = {"ONLINE": 98, "READY": 100, "NO KEY": 40, "ERROR": 45}.get(s.api_status, 98)
+    circ = 2 * 3.14159 * 84
+    offset = round(circ * (1 - health / 100), 1)
+    lat_pct = max(5, 100 - min(s.latency, 5000) // 50)
+    ctx_pct = min(100, int(len(s.messages) / (MEMORY_TURNS * 2) * 100))
+    sig_pct = 99 if online else 50
     load = min(99, s.tokens // 25) if s.tokens else 0
     status_cls = {"ONLINE": "ok", "ERROR": "bad", "NO KEY": "bad"}.get(s.api_status, "warn")
-    bars = "".join(
-        f'<span style="--h:{14 + (i * 29) % 56}px;--d:{0.45 + (i % 7) * 0.11:.2f}s"></span>'
-        for i in range(40)
+    utc = datetime.datetime.now(datetime.timezone.utc).strftime("%H:%M:%S UTC")
+
+    tele = "".join(
+        f'<span class="{"p" if i % 2 else "c"}" style="--h:{20 + (i * 37) % 80}px;'
+        f'--d:{0.5 + (i % 5) * 0.12:.2f}s"></span>'
+        for i in range(24)
     )
+    eq = "".join(
+        f'<span style="--h:{10 + (i * 29) % 26}px;--d:{0.4 + (i % 6) * 0.1:.2f}s"></span>'
+        for i in range(18)
+    )
+
+    items = ""
+    for m in reversed(s.messages[-3:]):
+        who = "SIR" if m["role"] == "user" else "JARVIS"
+        body = escape(m["content"][:110]) + ("…" if len(m["content"]) > 110 else "")
+        items += (f'<div class="sitem"><div class="sdot"></div><div><div class="stitle">{who}'
+                  f'<span>{escape(m.get("time", ""))}</span></div><div class="sbody">{body}</div></div></div>')
+    if not items:
+        items = ('<div class="sitem"><div class="sdot"></div><div class="sbody">'
+                 'Walang aktibidad pa, Sir. Sabihin ang "Jarvis" o mag-type sa ibaba.</div></div>')
+
     return f"""
-    <div class="hud-top">
+    <div class="top">
       <div>
-        <div class="hello">Good day, <em>Sir.</em></div>
-        <div class="sub">J.A.R.V.I.S. neural interface. All systems nominal.</div>
+        <div class="crumb">JARVIS / NEURAL INTERFACE</div>
+        <div class="crumb2">Personal command center · Stark OS</div>
       </div>
-      <div class="live"><i></i>J.A.R.V.I.S. // LIVE</div>
+      <div class="top-r">
+        <span class="badge"><i></i>SYSTEM ONLINE</span>
+        <span class="badge">LOCAL SIMULATION &nbsp;|&nbsp; {utc}</span>
+      </div>
     </div>
-    <div class="hud-grid">
-      <div class="col">
-        <div class="panel">
-          <div class="ptitle">SYSTEM STATUS</div>
-          <div class="row"><span>API STATUS</span><b class="{status_cls}">{s.api_status}</b></div>
-          <div class="row"><span>LATENCY</span><b>{s.latency} ms</b></div>
-          <div class="row"><span>MEMORY</span><b>{len(s.messages)} msg</b></div>
-          <div class="row"><span>MODEL</span><b>{MODEL}</b></div>
+    <div class="hero">
+      <div class="eyebrow">SYSTEM OVERVIEW · DEMO</div>
+      <h1>Welcome back, <span>Operator.</span></h1>
+      <p>Your neural command deck is ready. Say "Jarvis" with your command, or type below.</p>
+    </div>
+    <div class="grid">
+      <div class="main">
+        <div class="card brain-card">
+          <div class="cv-head">
+            <div>
+              <div class="cv-title"><i></i>CORE VISUALIZER / 8D</div>
+              <div class="cv-sub">Neural network · activity view</div>
+            </div>
+            <span class="chip ci">STANDBY</span>
+            <span class="chip cl">LISTENING</span>
+            <span class="chip ct">PROCESSING</span>
+            <span class="chip cs">SPEAKING</span>
+          </div>
+          <div class="brain-wrap">{BRAIN_SVG}</div>
+          <div class="cv-foot">
+            <div>
+              <div class="fl">NEURAL LOAD</div>
+              <div class="fv">{load}%<small>{"OPTIMAL" if online else "STANDBY"}</small></div>
+            </div>
+            <div class="fdiv"></div>
+            <div>
+              <div class="fl">SIGNAL FLOW</div>
+              <div class="eqm">{eq}</div>
+            </div>
+          </div>
         </div>
-        <div class="panel">
-          <div class="ptitle">ACTIVE AGENT</div>
-          <div class="agent">{s.agent.upper()}</div>
+        <div class="bento">
+          <div class="card bcard">
+            <div class="bhead">
+              <div class="bic"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M12 2v4M12 18v4M2 12h4M18 12h4"/></svg></div>
+              <span class="pill">ACTIVE</span>
+            </div>
+            <div class="btitle">NEURAL SYNC</div>
+            <div class="bsub">Aufgaben koordinieren</div>
+            <div class="prog"><i style="width:{sig_pct}%"></i></div>
+            <div class="pmeta"><span>CAPACITY</span><span>{sig_pct}%</span></div>
+          </div>
+          <div class="card bcard">
+            <div class="bhead">
+              <div class="bic"><svg viewBox="0 0 24 24"><ellipse cx="12" cy="12" rx="9" ry="5"/><circle cx="12" cy="12" r="2.5"/></svg></div>
+              <span class="pill">ACTIVE</span>
+            </div>
+            <div class="btitle">CONTEXT MEMORY</div>
+            <div class="bsub">{len(s.messages)} Nachrichten gespeichert</div>
+            <div class="prog"><i class="m" style="width:{ctx_pct}%"></i></div>
+            <div class="pmeta"><span>CAPACITY</span><span>{ctx_pct}%</span></div>
+          </div>
+          <div class="card bcard">
+            <div class="bhead">
+              <div class="bic"><svg viewBox="0 0 24 24"><path d="M4 10v4M8 7v10M12 4v16M16 8v8M20 10v4"/></svg></div>
+              <span class="pill">{s.api_status}</span>
+            </div>
+            <div class="btitle">VOICE ENGINE</div>
+            <div class="bsub">Sprachinterface</div>
+            <div class="prog"><i style="width:{lat_pct}%"></i></div>
+            <div class="pmeta"><span>LATENCY</span><span>{s.latency} ms</span></div>
+          </div>
+        </div>
+        <div class="card stream">
+          <div class="shead">
+            <div>
+              <div class="stt">SIGNAL STREAM</div>
+              <div class="sts">Zusammengefasste Aktivität · huling 3 na palitan</div>
+            </div>
+          </div>
+          {items}
         </div>
       </div>
-      <div class="center">
-        <div class="reactor">
-          <div class="rr r4"></div><div class="rr r1"></div><div class="rr r2"></div>
-          <div class="rr r3"></div><div class="rr core"></div>
+      <div class="side">
+        <div class="card">
+          <div class="ptitle"><span>SYSTEM HEALTH</span></div>
+          <div class="gwrap">
+            <svg viewBox="0 0 200 200">
+              <defs><linearGradient id="hg" x1="0" y1="0" x2="1" y2="1">
+                <stop offset="0" stop-color="#00f0ff"/><stop offset="1" stop-color="#d946ef"/></linearGradient></defs>
+              <circle cx="100" cy="100" r="84" fill="none" stroke="rgba(0,240,255,.1)" stroke-width="12"/>
+              <circle cx="100" cy="100" r="84" fill="none" stroke="url(#hg)" stroke-width="12" stroke-linecap="round"
+                stroke-dasharray="{circ:.1f}" stroke-dashoffset="{offset}"/>
+            </svg>
+            <div class="gval"><b>{health}<small>%</small></b><span>EFFICIENCY</span></div>
+          </div>
+          <div class="sb"><div class="sbr"><span>Response latency</span><span>{s.latency} ms</span></div>
+            <div class="track"><i style="width:{lat_pct}%"></i></div></div>
+          <div class="sb"><div class="sbr"><span>Context window</span><span>{ctx_pct}%</span></div>
+            <div class="track"><i style="width:{ctx_pct}%"></i></div></div>
+          <div class="sb"><div class="sbr"><span>Signal quality</span><span>{sig_pct}%</span></div>
+            <div class="track"><i style="width:{sig_pct}%"></i></div></div>
         </div>
-        <div class="lbl lbl-idle">STANDBY  //  SAY "JARVIS"</div>
-        <div class="lbl lbl-listening">LISTENING, SIR</div>
-        <div class="lbl lbl-thinking">DEEP ANALYSIS IN PROGRESS</div>
-        <div class="lbl lbl-speaking">SPEAKING</div>
-      </div>
-      <div class="col">
-        <div class="panel">
-          <div class="ptitle">NEURAL CORE LOAD</div>
-          <div class="gauge" style="--p:{load}"><span>{load}%</span></div>
-          <div class="row"><span>TOKENS</span><b>{s.tokens}</b></div>
+        <div class="card">
+          <div class="ptitle"><span>LIVE TELEMETRY</span><span class="tag">SIMULATED</span></div>
+          <div class="tbars">{tele}</div>
+          <div class="tlab"><span>-20S</span><span>-10S</span><span>NOW</span></div>
         </div>
-        <div class="panel">
-          <div class="ptitle">AUDIO FREQUENCY</div>
-          <div class="eq">{bars}</div>
+        <div class="card">
+          <div class="ptitle"><span>ACTIVE AGENT</span></div>
+          <div class="agentrow">
+            <div class="av"></div>
+            <div>
+              <div class="an">{s.agent.upper()}</div>
+              <div class="as">Status: <span style="color:#34f5c5">{status_cls.upper()}</span></div>
+            </div>
+          </div>
+        </div>
+        <div class="card">
+          <div class="ptitle"><span>SECURITY STATUS</span></div>
+          <div class="secbox">
+            <div class="sic"><svg viewBox="0 0 24 24"><path d="M12 3l8 3v6c0 5-3.5 8-8 9-4.5-1-8-4-8-9V6z"/></svg></div>
+            <div>
+              <b>Lokal na Modo</b>
+              <p>Walang panlabas na aksyon. Ang API key ay nasa arrow sa kaliwang ibaba.</p>
+            </div>
+          </div>
         </div>
       </div>
     </div>
@@ -674,6 +883,14 @@ def build_log() -> str:
                        for m in st.session_state.messages)
 
 
+def clear_memory():
+    st.session_state.messages = []
+    st.session_state.reply_id = ""
+    st.session_state.reply_text = ""
+    st.session_state.api_status = "READY"
+    st.session_state.agent = "standby"
+
+
 # ======================= SESSION =======================
 for k, v in {"messages": [], "reply_id": "", "reply_text": "", "api_status": "READY",
              "latency": 0, "tokens": 0, "agent": "standby"}.items():
@@ -681,10 +898,11 @@ for k, v in {"messages": [], "reply_id": "", "reply_text": "", "api_status": "RE
 
 env_key = os.environ.get("GEMINI_API_KEY", "") or secret_key()
 api_key = env_key or st.session_state.get("api_key", "")
+voice_on = st.session_state.get("voice_on", True)
 
 # ======================= PAGE =======================
 st.markdown(CSS, unsafe_allow_html=True)
-md('<div class="bgr"><i></i><i></i><i></i></div>')
+md(RAIL_HTML)
 
 hud_slot = st.empty()
 components.html(VOICE_HTML, height=64)
@@ -697,14 +915,14 @@ if user_text:
     client = genai.Client(api_key=api_key) if api_key else None
 
     st.session_state.messages.append({"role": "user", "content": user_text, "agent": None, "time": now()})
-    bridge_slot.markdown(bridge_html(True, st.session_state.reply_id, st.session_state.reply_text),
+    bridge_slot.markdown(bridge_html(True, st.session_state.reply_id, st.session_state.reply_text, voice_on),
                          unsafe_allow_html=True)
 
     static_out = static_reply(user_text)
     if static_out is not None:
         reply, spoken, agent = static_out, STATIC_SPOKEN, "system"
     elif client is None:
-        reply = ("Sir, kailangan ko ng Gemini API key. I-click ang maliit na arrow sa kaliwang itaas "
+        reply = ("Sir, kailangan ko ng Gemini API key. I-click ang maliit na arrow sa kaliwang ibaba "
                  "at ilagay ito, o i-save sa Codespaces Secrets bilang GEMINI_API_KEY.")
         spoken, agent = reply, "conversation"
         st.session_state.api_status = "NO KEY"
@@ -725,25 +943,29 @@ if user_text:
         spoken = reply
 
     st.session_state.agent = agent
-    st.session_state.messages.append({"role": "assistant", "content": reply,
-                                      "agent": agent, "time": now()})
+    st.session_state.messages.append({"role": "assistant", "content": reply, "agent": agent, "time": now()})
     st.session_state.reply_id = uuid.uuid4().hex
     st.session_state.reply_text = spoken
 
 # ======================= RENDER =======================
-md(hud_html())
+md(dashboard_html())
 
 with log_slot:
     render_history(st.session_state.messages)
 
-bridge_slot.markdown(bridge_html(False, st.session_state.reply_id, st.session_state.reply_text),
+bridge_slot.markdown(bridge_html(False, st.session_state.reply_id, st.session_state.reply_text, voice_on),
                      unsafe_allow_html=True)
 
-# ======================= ARROW: API KEY AT DOWNLOAD LOG LANG =======================
+# ======================= ARROW: API KEY, VOICE, MEMORY, LOG =======================
 with st.expander("›"):
     if not env_key:
         st.text_input("Gemini API Key", type="password", key="api_key")
     else:
         st.caption("API key naka-save na sa system.")
-    st.download_button("📥 Download Log (.txt)", data=build_log(), file_name="jarvis_log.txt",
-                       mime="text/plain", key="dl_log")
+    st.toggle("🔊 Voice output", value=True, key="voice_on")
+    c1, c2 = st.columns(2)
+    with c1:
+        st.button("🗑 Clear Memory", on_click=clear_memory, use_container_width=True)
+    with c2:
+        st.download_button("📥 Download Log", data=build_log(), file_name="jarvis_log.txt",
+                           mime="text/plain", use_container_width=True, key="dl_log")
