@@ -1,4 +1,3 @@
-import base64
 import datetime
 import os
 import re
@@ -15,7 +14,6 @@ st.set_page_config(page_title="J.A.R.V.I.S.", page_icon="⚡", layout="centered"
 
 # ======================= CONFIG =======================
 MODEL = "gemini-3.5-flash-lite"
-BASE_DIR = os.path.dirname(os.path.abspath(__file__))
 MEMORY_TURNS = 10
 MAX_TOKENS = 2048
 DEEP_TOKENS = 4096
@@ -23,22 +21,11 @@ GREETING = "All systems operational, sir. Awaiting your command."
 STATIC_SPOKEN = "Done, Sir. The full result is on screen."
 STATIC_WORDS = {"help", "money", "blueprint", "infographic"}
 
-# Ilagay ang isa sa mga file na ito sa parehong folder ng app.py para maging background ng lab
-BG_FILES = [
-    ("jarvis_bg.mp4", "video/mp4"),
-    ("jarvis_bg.webm", "video/webm"),
-    ("jarvis_bg.jpg", "image/jpeg"),
-    ("jarvis_bg.jpeg", "image/jpeg"),
-    ("jarvis_bg.png", "image/png"),
-    ("jarvis_bg.webp", "image/webp"),
-]
-
 PERSONA = (
     "You are J.A.R.V.I.S., the calm, witty, loyal and brilliant AI of Tony Stark. "
     "Speak with a calm British tone. Confident, precise, with a little dry humor. Never break character."
 )
 
-# Walang "identify the role/context/audience" dito para hindi na ulit-ulitin ng sagot ang mga label.
 BASE_RULES = (
     "Address the user as Sir. Reply in the user's language: English, Tagalog, or Taglish. "
     "Your reply is spoken aloud, so use no markdown symbols, no emojis, and no code blocks "
@@ -188,7 +175,7 @@ CSS = """
 <style>
 @import url('https://fonts.googleapis.com/css2?family=Orbitron:wght@500;700&family=Exo+2:wght@400;500;600&display=swap');
 :root { color-scheme: dark; }
-html, body { background: #02050a !important; }
+html, body { background: #050a14 !important; }
 .stApp, [data-testid="stAppViewContainer"], [data-testid="stMain"], [data-testid="stMainBlockContainer"],
 .main, .block-container { background: transparent !important; }
 .stApp { font-family: 'Exo 2', sans-serif; color: #e8fbff; }
@@ -197,116 +184,119 @@ header, [data-testid="stHeader"], [data-testid="stToolbar"], [data-testid="stDec
 [data-testid="stSidebar"], [data-testid="collapsedControl"], [data-testid="stStatusWidget"],
 #MainMenu, footer { display: none !important; }
 
-.block-container { position: relative; z-index: 2; max-width: 980px; padding-top: 0.5rem; padding-bottom: 7rem; }
-
+.block-container { position: relative; z-index: 2; max-width: 1040px; padding-top: 0.8rem; padding-bottom: 7rem; }
 [data-testid="stBottom"], [data-testid="stBottom"] > div,
 [data-testid="stBottomBlockContainer"], [data-testid="stBottomBlockContainer"] > div {
   background: transparent !important; }
-[data-testid="stBottom"] { background: linear-gradient(180deg, rgba(2,5,10,0), rgba(2,5,10,.9) 50%) !important; }
+[data-testid="stBottom"] { background: linear-gradient(180deg, rgba(5,10,20,0), rgba(5,10,20,.95) 55%) !important; }
 
-/* ================= BUONG BACKGROUND NG LAB ================= */
-#jscene { position: fixed; inset: 0; z-index: 0; pointer-events: none; overflow: hidden;
-  background: radial-gradient(ellipse 70% 60% at 50% 36%, #1f4d72 0%, #0c2237 34%, #050d18 68%, #02050a 100%); }
-#jscene .dome { position: absolute; left: 50%; top: -90px; width: min(1000px, 130vw); height: 330px;
-  transform: translateX(-50%); border-radius: 0 0 50% 50%;
-  background: linear-gradient(180deg, #223245 0%, #0c141f 100%);
-  border-bottom: 2px solid rgba(60,200,255,.45); box-shadow: 0 20px 90px rgba(0,200,255,.18); }
-#jscene .dome::after { content: ""; position: absolute; left: 50%; bottom: -18px; width: 260px; height: 36px;
-  transform: translateX(-50%); border-radius: 50%; background: rgba(120,230,255,.55); filter: blur(10px); }
-#jscene .floor { position: absolute; left: -15%; right: -15%; bottom: -170px; height: 420px; border-radius: 50%;
-  background: radial-gradient(ellipse at center, #1a3247 0%, #0b1826 55%, transparent 72%);
-  border-top: 2px solid rgba(0,200,255,.35); }
-#jscene .pipe { position: absolute; bottom: 70px; width: 20px; height: 180px; border-radius: 14px;
-  background: linear-gradient(90deg, #0a2534, #47dcff 50%, #0a2534); box-shadow: 0 0 26px #00d8ff; }
-#jscene .pipe.p1 { left: 24%; transform: rotate(-16deg); }
-#jscene .pipe.p2 { left: 31%; transform: rotate(-6deg); height: 130px; }
-#jscene .pipe.p3 { right: 24%; transform: rotate(16deg); }
-#jscene .pipe.p4 { right: 31%; transform: rotate(6deg); height: 130px; }
-#jscene .gp { position: absolute; border-radius: 8px; border: 1px solid rgba(120,220,255,.5);
-  background: linear-gradient(135deg, rgba(120,220,255,.22), rgba(20,70,100,.14));
-  backdrop-filter: blur(6px); -webkit-backdrop-filter: blur(6px);
-  box-shadow: 0 0 22px rgba(0,200,255,.28);
-  background-image: repeating-linear-gradient(transparent 0 16px, rgba(120,220,255,.22) 16px 17px); }
-#jscene .gp1 { left: 4%; top: 12%; width: 17%; height: 22%; transform: perspective(700px) rotateY(18deg); }
-#jscene .gp2 { left: 9%; top: 40%; width: 14%; height: 18%; transform: perspective(700px) rotateY(12deg); }
-#jscene .gp3 { right: 4%; top: 10%; width: 20%; height: 26%; transform: perspective(700px) rotateY(-18deg); }
-#jscene .gp4 { right: 9%; top: 42%; width: 15%; height: 18%; transform: perspective(700px) rotateY(-12deg); }
-#jscene .shade { position: absolute; inset: 0;
-  background: radial-gradient(ellipse at 50% 30%, rgba(2,5,10,0) 0%, rgba(2,5,10,.55) 70%, rgba(2,5,10,.9) 100%); }
-#jscene.has-bg .dome, #jscene.has-bg .pipe, #jscene.has-bg .gp, #jscene.has-bg .floor { display: none; }
-#jbg { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; opacity: .85; }
+/* ---------- BACKGROUND: grid, scan, arc reactor rings ---------- */
+body::before { content: ""; position: fixed; inset: 0; z-index: 0; pointer-events: none;
+  background-image: linear-gradient(rgba(0,240,255,.05) 1px, transparent 1px),
+                    linear-gradient(90deg, rgba(0,240,255,.05) 1px, transparent 1px);
+  background-size: 48px 48px; }
+body::after { content: ""; position: fixed; inset: 0; z-index: 0; pointer-events: none;
+  background: radial-gradient(ellipse at 50% 35%, rgba(0,240,255,.10) 0%, rgba(5,10,20,0) 55%),
+              repeating-linear-gradient(0deg, rgba(0,240,255,.025) 0 1px, transparent 1px 4px); }
+.bgr { position: fixed; left: 50%; top: 42%; width: 760px; height: 760px; transform: translate(-50%, -50%);
+  pointer-events: none; z-index: 0; }
+.bgr i { position: absolute; border-radius: 50%; border: 1px solid rgba(0,240,255,.18); inset: 0; }
+.bgr i:nth-child(1) { inset: 0; border-top-color: rgba(0,240,255,.7); animation: spin 26s linear infinite; }
+.bgr i:nth-child(2) { inset: 90px; border-left-color: rgba(255,122,24,.45); animation: spinrev 18s linear infinite; }
+.bgr i:nth-child(3) { inset: 200px; border-style: dashed; animation: spin 40s linear infinite; }
 
-/* ================= STAGE (sphere, orbits, badge, wave) ================= */
-.stage { position: relative; height: 440px; margin: 0 -10px; }
-.stage .topbar { position: absolute; top: 0; left: 0; right: 0; display: flex; justify-content: space-between;
-  align-items: center; z-index: 5; }
-.live { font-family: 'Orbitron', sans-serif; color: #e8f6ff; border: 1px solid rgba(0,240,255,.6);
-  padding: 8px 14px; border-radius: 8px; background: rgba(4,14,26,.55); letter-spacing: 2px; font-size: 13px;
-  box-shadow: 0 0 16px rgba(0,240,255,.35); backdrop-filter: blur(10px); -webkit-backdrop-filter: blur(10px); }
+/* ---------- HEADER ---------- */
+.hud-top { display: flex; justify-content: space-between; align-items: flex-start; gap: 12px; margin-bottom: 12px; }
+.hello { font-family: 'Exo 2', sans-serif; font-size: 40px; font-weight: 600; color: #f2fdff;
+  letter-spacing: .5px; text-shadow: 0 0 18px rgba(0,240,255,.35); line-height: 1.1; }
+.hello em { font-style: normal; color: #00f0ff; }
+.sub { font-size: 14px; color: #7fb9c6; letter-spacing: 1px; margin-top: 4px; }
+.live { font-family: 'Orbitron', sans-serif; color: #e8f6ff; font-size: 12px; letter-spacing: 2px;
+  border: 1px solid rgba(0,240,255,.6); border-radius: 8px; padding: 9px 14px; background: rgba(4,16,30,.6);
+  box-shadow: 0 0 18px rgba(0,240,255,.35); backdrop-filter: blur(10px); white-space: nowrap; }
 .live i { display: inline-block; width: 8px; height: 8px; border-radius: 50%; background: #ff3b3b;
   margin-right: 9px; box-shadow: 0 0 10px #ff3b3b; animation: blink 1.2s infinite; vertical-align: middle; }
-.live em { font-style: normal; color: #ff4d4d; }
 @keyframes blink { 50% { opacity: .2; } }
-.brand { font-family: 'Orbitron', sans-serif; color: #ffb347; letter-spacing: 4px; font-size: 13px;
-  text-shadow: 0 0 10px rgba(255,122,24,.6); }
 
-.stage { --c: #00e5ff; --s: 9s; --p: 2.6s; }
-body.jstate-listening .stage { --s: 4s; --p: 1.5s; }
-body.jstate-thinking .stage  { --s: 1.4s; --p: .6s; --c: #ff7a18; }
-body.jstate-speaking .stage  { --s: 2.2s; --p: .9s; --c: #7dffd8; }
+/* ---------- GLASS PANELS ---------- */
+.hud-grid { position: relative; z-index: 1; display: grid; grid-template-columns: 1fr 1.25fr 1fr; gap: 14px;
+  margin-bottom: 18px; }
+.col { display: flex; flex-direction: column; gap: 14px; }
+.panel { background: rgba(8,22,40,.55); border: 1px solid rgba(0,240,255,.25); border-radius: 14px;
+  backdrop-filter: blur(12px); -webkit-backdrop-filter: blur(12px); padding: 14px 16px;
+  box-shadow: 0 0 22px rgba(0,240,255,.10); }
+.ptitle { font-family: 'Orbitron', sans-serif; font-size: 11px; letter-spacing: 2px; color: #8fe7f5;
+  margin-bottom: 10px; }
+.row { display: flex; justify-content: space-between; align-items: center; font-size: 14px; color: #a9dfe9;
+  padding: 6px 0; border-bottom: 1px solid rgba(0,240,255,.10); }
+.row:last-child { border-bottom: none; }
+.row b { color: #00f0ff; font-weight: 600; }
+.row b.ok { color: #39ffb0; } .row b.bad { color: #ff5d5d; } .row b.warn { color: #ffb347; }
+.agent { font-family: 'Orbitron', sans-serif; color: #ffb347; font-size: 14px; letter-spacing: 2px; }
 
-.stage .ow { position: absolute; left: 50%; top: 200px; width: 0; height: 0; }
-.stage .ow.a { animation: spin var(--s) linear infinite; }
-.stage .ow.b { animation: spinrev calc(var(--s) * 1.6) linear infinite; }
-.stage .ow.c { animation: spin calc(var(--s) * 2.4) linear infinite; }
-.stage .orb { position: absolute; border-radius: 50%; border: 1.5px solid rgba(140,230,255,.6);
-  box-shadow: 0 0 12px rgba(0,229,255,.35); }
-.stage .o1 { width: 330px; height: 330px; left: -165px; top: -165px; transform: rotateX(72deg); }
-.stage .o2 { width: 400px; height: 400px; left: -200px; top: -200px; transform: rotateX(68deg) rotateY(30deg);
-  border-color: rgba(255,160,70,.6); border-style: dashed; }
-.stage .o3 { width: 460px; height: 460px; left: -230px; top: -230px; transform: rotateY(72deg) rotateX(18deg);
-  border-color: rgba(120,220,255,.35); }
+/* ---------- GAUGE ---------- */
+.gauge { --p: 0; width: 150px; height: 150px; margin: 6px auto 12px; border-radius: 50%; position: relative;
+  background: conic-gradient(#00f0ff calc(var(--p) * 1%), rgba(0,240,255,.12) 0); }
+.gauge::before { content: ""; position: absolute; inset: 12px; border-radius: 50%; background: #061223; }
+.gauge span { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center;
+  font-family: 'Orbitron', sans-serif; font-size: 26px; color: #f2fdff; text-shadow: 0 0 12px rgba(0,240,255,.7); }
 
-.stage .core { position: absolute; left: 50%; top: 200px; width: 230px; height: 230px; margin: -115px 0 0 -115px;
-  border-radius: 50%;
-  background: radial-gradient(circle at 44% 40%, #ffffff 0%, #d4faff 12%, var(--c) 40%, #0c5f88 72%, transparent 74%);
-  box-shadow: 0 0 60px var(--c), 0 0 140px rgba(0,200,255,.35);
+/* ---------- EQUALIZER ---------- */
+.eq { display: flex; align-items: flex-end; justify-content: center; gap: 3px; height: 70px; }
+.eq span { width: 4px; height: var(--h); border-radius: 2px; background: linear-gradient(#7dffd8, #00b8d4);
+  transform-origin: bottom; animation: eqp var(--d) ease-in-out infinite alternate; animation-play-state: paused; }
+@keyframes eqp { from { transform: scaleY(.25); } to { transform: scaleY(1); } }
+
+/* ---------- ARC REACTOR (center) ---------- */
+.center { display: flex; flex-direction: column; align-items: center; justify-content: center;
+  background: rgba(8,22,40,.35); border: 1px solid rgba(0,240,255,.2); border-radius: 16px;
+  backdrop-filter: blur(10px); -webkit-backdrop-filter: blur(10px); padding: 18px 10px; min-height: 360px; }
+.reactor { --c: #00f0ff; --s: 9s; --p: 2.6s; position: relative; width: 250px; height: 250px; }
+.reactor .rr { position: absolute; border-radius: 50%; }
+.reactor .r1 { inset: 0; border: 3px solid transparent; border-top-color: var(--c); border-bottom-color: var(--c);
+  animation: spin var(--s) linear infinite; filter: drop-shadow(0 0 6px var(--c)); }
+.reactor .r2 { inset: 22px; border: 2px solid transparent; border-left-color: #ff7a18; border-right-color: #ff7a18;
+  animation: spinrev calc(var(--s) * .8) linear infinite; }
+.reactor .r3 { inset: 46px; border: 1px dashed rgba(0,240,255,.6); animation: spin calc(var(--s) * 2) linear infinite; }
+.reactor .r4 { inset: -14px; border: 1px solid transparent; border-left-color: rgba(0,240,255,.45);
+  animation: spin calc(var(--s) * 1.5) linear infinite; }
+.reactor .core { inset: 78px; border-radius: 50%; background: radial-gradient(circle at 45% 40%, #ffffff 0%,
+  var(--c) 40%, rgba(0,240,255,.2) 70%, transparent 74%); box-shadow: 0 0 50px var(--c);
   animation: pulse var(--p) ease-in-out infinite; }
-.stage .ring-glow { position: absolute; left: 50%; top: 200px; width: 520px; height: 520px; margin: -260px 0 0 -260px;
-  border-radius: 50%; background: radial-gradient(circle, rgba(0,229,255,.18) 0%, transparent 62%); }
+body.jstate-listening .reactor { --s: 4s; --p: 1.5s; }
+body.jstate-thinking .reactor  { --s: 1.4s; --p: .6s; --c: #ff7a18; }
+body.jstate-speaking .reactor  { --s: 2.2s; --p: .9s; --c: #7dffd8; }
+@keyframes spin { to { transform: rotate(360deg); } }
+@keyframes spinrev { to { transform: rotate(-360deg); } }
+@keyframes pulse { 0%,100% { transform: scale(1); } 50% { transform: scale(1.1); } }
 
-.stage .lbls { position: absolute; bottom: 70px; left: 0; right: 0; text-align: center; }
-.lbl { display: none; font-family: 'Orbitron', sans-serif; font-size: 13px; letter-spacing: 4px; color: #9ff4ff;
-  text-shadow: 0 0 10px rgba(0,229,255,.6); }
+.lbl { display: none; font-family: 'Orbitron', sans-serif; font-size: 12px; letter-spacing: 3px; color: #9ff4ff;
+  text-shadow: 0 0 10px rgba(0,240,255,.6); margin-top: 14px; text-align: center; }
 .lbl-idle { display: block; }
 body.jstate-listening .lbl-idle, body.jstate-thinking .lbl-idle, body.jstate-speaking .lbl-idle { display: none; }
 body.jstate-listening .lbl-listening, body.jstate-thinking .lbl-thinking,
 body.jstate-speaking .lbl-speaking { display: block; }
 body.jstate-thinking .lbl-thinking { color: #ffb347; }
 
-.wave { position: absolute; bottom: 0; left: 0; right: 0; display: flex; justify-content: center;
-  align-items: flex-end; gap: 5px; height: 56px; }
-.wave span { width: 5px; height: 6px; border-radius: 3px; opacity: .35;
-  background: linear-gradient(#7dffd8, #00e5ff); animation: wv .9s ease-in-out infinite alternate paused; }
-body.jstate-listening .wave span { animation-play-state: running; opacity: .7; animation-duration: 1.6s; }
-body.jstate-thinking .wave span { animation-play-state: running; opacity: .6; animation-duration: .5s;
-  background: linear-gradient(#ffb347, #ff7a18); }
-body.jstate-speaking .wave span { animation-play-state: running; opacity: 1; animation-duration: .45s; }
-@keyframes wv { from { height: 6px; } to { height: var(--h, 40px); } }
-@keyframes spin { to { transform: rotate(360deg); } }
-@keyframes spinrev { to { transform: rotate(-360deg); } }
-@keyframes pulse { 0%,100% { transform: scale(1); } 50% { transform: scale(1.1); } }
+/* ---------- ANIMATION STATES (galing sa voice bridge) ---------- */
+body.jstate-listening .eq span, body.jstate-thinking .eq span, body.jstate-speaking .eq span {
+  animation-play-state: running; }
+body.jstate-thinking .eq span { background: linear-gradient(#ffb347, #ff7a18); animation-duration: .35s !important; }
+body.jstate-speaking .eq span { animation-duration: .18s !important; }
+body.jstate-listening .eq span { animation-duration: .7s !important; }
 
-/* ================= CHAT (glass) ================= */
-[data-testid="stChatMessage"] { background: rgba(5,14,26,.62) !important; backdrop-filter: blur(14px);
+/* ---------- MIC FRAME ---------- */
+iframe[title="st.iframe"] { background: transparent !important; }
+
+/* ---------- CHAT (glass) ---------- */
+[data-testid="stChatMessage"] { background: rgba(6,18,34,.6) !important; backdrop-filter: blur(14px);
   -webkit-backdrop-filter: blur(14px); border: 1px solid rgba(0,240,255,.25);
   border-left: 3px solid #00f0ff; border-radius: 14px; box-shadow: 0 0 18px rgba(0,240,255,.10); }
 [data-testid="stMarkdownContainer"] p, [data-testid="stMarkdownContainer"] li {
   color: #eafcff; font-size: 17px; line-height: 1.65; }
 [data-testid="stCaptionContainer"] p { color: #ffb347 !important; font-family: 'Orbitron', sans-serif;
   letter-spacing: 2px; font-size: 12px !important; }
-
-[data-testid="stChatInput"] { background: rgba(5,14,28,.78) !important; border: 1px solid rgba(0,240,255,.7) !important;
+[data-testid="stChatInput"] { background: rgba(6,18,34,.8) !important; border: 1px solid rgba(0,240,255,.7) !important;
   border-radius: 14px !important; backdrop-filter: blur(12px); -webkit-backdrop-filter: blur(12px);
   box-shadow: 0 0 18px rgba(0,240,255,.25) !important; }
 [data-testid="stChatInput"] div { background-color: transparent !important; }
@@ -315,8 +305,8 @@ body.jstate-speaking .wave span { animation-play-state: running; opacity: 1; ani
 [data-testid="stChatInput"] textarea::placeholder { color: #5fb8c9 !important; opacity: 1; }
 [data-testid="stChatInput"] button { color: #00f0ff !important; }
 
-/* ================= ISANG FADED ARROW, KALIWANG IBABA ================= */
-[data-testid="stExpander"] { position: fixed !important; left: 10px !important; bottom: 8px !important;
+/* ---------- FADED ARROW (kaliwa, maliit): API KEY LANG ANG LUMABAS ---------- */
+[data-testid="stExpander"] { position: fixed !important; left: 10px !important; top: 90px !important;
   width: 300px !important; z-index: 9999 !important; background: transparent !important;
   border: none !important; box-shadow: none !important; }
 [data-testid="stExpander"] summary { width: fit-content; padding: 0 4px !important; min-height: 0 !important; }
@@ -324,7 +314,7 @@ body.jstate-speaking .wave span { animation-play-state: running; opacity: 1; ani
 [data-testid="stExpander"] summary p { font-size: 14px !important; color: rgba(120,160,175,.35) !important;
   margin: 0 !important; line-height: 1 !important; }
 [data-testid="stExpander"] summary:hover p { color: rgba(120,160,175,.8) !important; }
-[data-testid="stExpanderDetails"] { background: rgba(6,18,34,.88) !important; backdrop-filter: blur(10px);
+[data-testid="stExpanderDetails"] { background: rgba(6,18,34,.92) !important; backdrop-filter: blur(10px);
   border: 1px solid rgba(0,240,255,.25) !important; border-radius: 12px; padding: 12px; }
 [data-testid="stExpanderDetails"] label, [data-testid="stExpanderDetails"] p {
   color: #9fe9ff !important; font-size: 13px !important; }
@@ -332,6 +322,12 @@ body.jstate-speaking .wave span { animation-play-state: running; opacity: 1; ani
   background: #06121f !important; color: #d8fbff !important; border: 1px solid rgba(0,240,255,.4) !important; }
 [data-testid="stExpanderDetails"] button { background: rgba(0,240,255,.08) !important; color: #00f0ff !important;
   border: 1px solid rgba(0,240,255,.6) !important; font-size: 12px !important; }
+
+@media (max-width: 820px) {
+  .hud-grid { grid-template-columns: 1fr; }
+  .hello { font-size: 28px; }
+  [data-testid="stExpander"] { top: 60px !important; }
+}
 </style>
 """
 
@@ -521,15 +517,9 @@ def secret_key() -> str:
         return ""
 
 
-@st.cache_data(show_spinner=False)
-def load_bg():
-    """Hahanapin ang unang background file sa folder. Kung wala, gagamitin ang CSS na lab."""
-    for name, mime in BG_FILES:
-        path = os.path.join(BASE_DIR, name)
-        if os.path.isfile(path):
-            with open(path, "rb") as f:
-                return mime, base64.b64encode(f.read()).decode("ascii")
-    return "", ""
+def md(html: str) -> None:
+    """Nililinis ang HTML para hindi ito maituring na code block ng Streamlit."""
+    st.markdown("\n".join(line.strip() for line in html.strip().splitlines()), unsafe_allow_html=True)
 
 
 def static_reply(text: str):
@@ -571,10 +561,10 @@ def parse_command(text: str):
     return None, text.strip()
 
 
-def bridge_html(thinking: bool, reply_id: str, reply_text: str, voice_on: bool) -> str:
+def bridge_html(thinking: bool, reply_id: str, reply_text: str) -> str:
     b64 = base64.b64encode(reply_text.encode("utf-8")).decode("ascii")
     return (f'<div id="jarvis-bridge" style="display:none" data-thinking="{int(thinking)}" '
-            f'data-id="{reply_id}" data-text="{b64}" data-voice="{int(voice_on)}"></div>')
+            f'data-id="{reply_id}" data-text="{b64}" data-voice="1"></div>')
 
 
 def ask(client, agent, prompt, deep, history):
@@ -621,6 +611,61 @@ def render_history(messages):
             st.markdown(m["content"])
 
 
+def hud_html() -> str:
+    s = st.session_state
+    load = min(99, s.tokens // 25) if s.tokens else 0
+    status_cls = {"ONLINE": "ok", "ERROR": "bad", "NO KEY": "bad"}.get(s.api_status, "warn")
+    bars = "".join(
+        f'<span style="--h:{14 + (i * 29) % 56}px;--d:{0.45 + (i % 7) * 0.11:.2f}s"></span>'
+        for i in range(40)
+    )
+    return f"""
+    <div class="hud-top">
+      <div>
+        <div class="hello">Good day, <em>Sir.</em></div>
+        <div class="sub">J.A.R.V.I.S. neural interface. All systems nominal.</div>
+      </div>
+      <div class="live"><i></i>J.A.R.V.I.S. // LIVE</div>
+    </div>
+    <div class="hud-grid">
+      <div class="col">
+        <div class="panel">
+          <div class="ptitle">SYSTEM STATUS</div>
+          <div class="row"><span>API STATUS</span><b class="{status_cls}">{s.api_status}</b></div>
+          <div class="row"><span>LATENCY</span><b>{s.latency} ms</b></div>
+          <div class="row"><span>MEMORY</span><b>{len(s.messages)} msg</b></div>
+          <div class="row"><span>MODEL</span><b>{MODEL}</b></div>
+        </div>
+        <div class="panel">
+          <div class="ptitle">ACTIVE AGENT</div>
+          <div class="agent">{s.agent.upper()}</div>
+        </div>
+      </div>
+      <div class="center">
+        <div class="reactor">
+          <div class="rr r4"></div><div class="rr r1"></div><div class="rr r2"></div>
+          <div class="rr r3"></div><div class="rr core"></div>
+        </div>
+        <div class="lbl lbl-idle">STANDBY  //  SAY "JARVIS"</div>
+        <div class="lbl lbl-listening">LISTENING, SIR</div>
+        <div class="lbl lbl-thinking">DEEP ANALYSIS IN PROGRESS</div>
+        <div class="lbl lbl-speaking">SPEAKING</div>
+      </div>
+      <div class="col">
+        <div class="panel">
+          <div class="ptitle">NEURAL CORE LOAD</div>
+          <div class="gauge" style="--p:{load}"><span>{load}%</span></div>
+          <div class="row"><span>TOKENS</span><b>{s.tokens}</b></div>
+        </div>
+        <div class="panel">
+          <div class="ptitle">AUDIO FREQUENCY</div>
+          <div class="eq">{bars}</div>
+        </div>
+      </div>
+    </div>
+    """
+
+
 def build_log() -> str:
     if not st.session_state.messages:
         return "No conversation yet."
@@ -630,87 +675,35 @@ def build_log() -> str:
 
 # ======================= SESSION =======================
 for k, v in {"messages": [], "reply_id": "", "reply_text": "", "api_status": "READY",
-             "latency": 0, "tokens": 0}.items():
+             "latency": 0, "tokens": 0, "agent": "standby"}.items():
     st.session_state.setdefault(k, v)
 
 env_key = os.environ.get("GEMINI_API_KEY", "") or secret_key()
 api_key = env_key or st.session_state.get("api_key", "")
 
-# ======================= SCENE (background ng lab) =======================
+# ======================= PAGE =======================
 st.markdown(CSS, unsafe_allow_html=True)
+md('<div class="bgr"><i></i><i></i><i></i></div>')
 
-mime, bg_b64 = load_bg()
-if mime.startswith("video"):
-    media = f'<video id="jbg" autoplay muted loop playsinline src="data:{mime};base64,{bg_b64}"></video>'
-elif mime.startswith("image"):
-    media = f'<img id="jbg" alt="" src="data:{mime};base64,{bg_b64}">'
-else:
-    media = ""
-scene_cls = "has-bg" if media else ""
-
-SCENE_HTML = (
-    f'<div id="jscene" class="{scene_cls}">'
-    + media +
-    '<div class="floor"></div>'
-    '<div class="dome"></div>'
-    '<div class="pipe p1"></div><div class="pipe p2"></div>'
-    '<div class="pipe p3"></div><div class="pipe p4"></div>'
-    '<div class="gp gp1"></div><div class="gp gp2"></div>'
-    '<div class="gp gp3"></div><div class="gp gp4"></div>'
-    '<div class="shade"></div>'
-    '</div>'
-)
-st.markdown(SCENE_HTML, unsafe_allow_html=True)
-
-# ======================= STAGE (sphere + badge + waveform) =======================
-WAVE_BARS = "".join(
-    f'<span style="--h:{18 + (i * 37) % 30}px;animation-delay:{(i * 0.07) % 0.9:.2f}s"></span>'
-    for i in range(36)
-)
-STAGE_HTML = (
-    '<div class="stage">'
-    '<div class="topbar">'
-    '<span class="live"><i></i>J.A.R.V.I.S. <em>// LIVE</em></span>'
-    '<span class="brand">⚡ STARK OS</span>'
-    '</div>'
-    '<div class="ring-glow"></div>'
-    '<div class="ow a"><div class="orb o1"></div></div>'
-    '<div class="ow b"><div class="orb o2"></div></div>'
-    '<div class="ow c"><div class="orb o3"></div></div>'
-    '<div class="core"></div>'
-    '<div class="lbls">'
-    '<div class="lbl lbl-idle">STANDBY  //  SAY "JARVIS"</div>'
-    '<div class="lbl lbl-listening">LISTENING, SIR</div>'
-    '<div class="lbl lbl-thinking">DEEP ANALYSIS IN PROGRESS</div>'
-    '<div class="lbl lbl-speaking">SPEAKING</div>'
-    '</div>'
-    f'<div class="wave">{WAVE_BARS}</div>'
-    '</div>'
-)
-st.markdown(STAGE_HTML, unsafe_allow_html=True)
-
+hud_slot = st.empty()
 components.html(VOICE_HTML, height=64)
-
 log_slot = st.container()
 bridge_slot = st.empty()
 
-# ======================= INPUT =======================
 user_text = st.chat_input("Sabihin ang 'Jarvis' o mag-type ng command...")
 
 if user_text:
     client = genai.Client(api_key=api_key) if api_key else None
 
     st.session_state.messages.append({"role": "user", "content": user_text, "agent": None, "time": now()})
-    bridge_slot.markdown(
-        bridge_html(True, st.session_state.reply_id, st.session_state.reply_text, True),
-        unsafe_allow_html=True,
-    )
+    bridge_slot.markdown(bridge_html(True, st.session_state.reply_id, st.session_state.reply_text),
+                         unsafe_allow_html=True)
 
     static_out = static_reply(user_text)
     if static_out is not None:
         reply, spoken, agent = static_out, STATIC_SPOKEN, "system"
     elif client is None:
-        reply = ("Sir, kailangan ko ng Gemini API key. I-click ang maliit na arrow sa kaliwang ibaba "
+        reply = ("Sir, kailangan ko ng Gemini API key. I-click ang maliit na arrow sa kaliwang itaas "
                  "at ilagay ito, o i-save sa Codespaces Secrets bilang GEMINI_API_KEY.")
         spoken, agent = reply, "conversation"
         st.session_state.api_status = "NO KEY"
@@ -730,19 +723,20 @@ if user_text:
         st.session_state.tokens = tokens
         spoken = reply
 
+    st.session_state.agent = agent
     st.session_state.messages.append({"role": "assistant", "content": reply,
                                       "agent": agent, "time": now()})
     st.session_state.reply_id = uuid.uuid4().hex
     st.session_state.reply_text = spoken
 
 # ======================= RENDER =======================
+md(hud_html())
+
 with log_slot:
     render_history(st.session_state.messages)
 
-bridge_slot.markdown(
-    bridge_html(False, st.session_state.reply_id, st.session_state.reply_text, True),
-    unsafe_allow_html=True,
-)
+bridge_slot.markdown(bridge_html(False, st.session_state.reply_id, st.session_state.reply_text),
+                     unsafe_allow_html=True)
 
 # ======================= ARROW: API KEY AT DOWNLOAD LOG LANG =======================
 with st.expander("›"):
