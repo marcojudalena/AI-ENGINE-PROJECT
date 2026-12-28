@@ -210,7 +210,7 @@ def load_messages() -> list:
             for r in rows]
 
 
-def save_message(role: str, content: str, agent: str | None, when: str) -> None:
+def save_message(role: str, content: str, agent, when: str) -> None:
     with closing(db()) as conn, conn:
         conn.execute("INSERT INTO conversations (session, role, content, agent, created) VALUES (?, ?, ?, ?, ?)",
                      (SESSION_ID, role, content, agent, when))
@@ -262,13 +262,19 @@ body::before { content: ""; position: fixed; inset: 0; pointer-events: none; z-i
 .rail { position: fixed; left: 0; top: 0; bottom: 0; width: 72px; z-index: 50; background: #070d18;
   border-right: 1px solid rgba(0,240,255,.10); display: flex; flex-direction: column; align-items: center;
   padding-top: 16px; gap: 14px; }
-.logo { width: 42px; height: 42px; border-radius: 12px; border: 1px solid rgba(0,240,255,.35);
-  display: flex; align-items: center; justify-content: center; color: #00f0ff; background: rgba(0,240,255,.06);
-  box-shadow: 0 0 16px rgba(0,240,255,.2); font-weight: 700; font-size: 18px; }
 .ico { width: 40px; height: 40px; border-radius: 10px; display: flex; align-items: center; justify-content: center;
   color: #5d7a8c; }
-.ico.on { background: rgba(0,240,255,.12); color: #00f0ff; box-shadow: 0 0 14px rgba(0,240,255,.25); }
-.ico svg { width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-width: 1.8; }
+.ico.on { background: rgba(0,240,255,.12); color: #00f0ff; box-shadow: 0 0 18px rgba(0,240,255,.45); }
+.ico svg { width: 19px; height: 19px; fill: none; stroke: currentColor; stroke-width: 1.8; }
+
+/* ---------- LOGO ---------- */
+.logo { width: 44px; height: 44px; border-radius: 12px; border: 1px solid rgba(0,240,255,.45);
+  display: flex; align-items: center; justify-content: center; background: rgba(0,240,255,.07);
+  box-shadow: 0 0 18px rgba(0,240,255,.35); animation: lpulse 3s ease-in-out infinite; }
+.logo svg { width: 22px; height: 22px; fill: none; stroke: #00f0ff; stroke-width: 1.4;
+  filter: drop-shadow(0 0 4px #00f0ff); }
+@keyframes lpulse { 50% { box-shadow: 0 0 26px rgba(0,240,255,.6); } }
+.rail .logo + .ico { margin-top: 60px; }
 
 /* ---------- TOP BAR ---------- */
 .top { display: flex; justify-content: space-between; align-items: center; gap: 12px;
@@ -429,16 +435,18 @@ body.jstate-listening .eqm span { animation-duration: .6s !important; }
 [data-testid="stChatInput"] textarea::placeholder { color: #5d7a8c !important; opacity: 1; }
 [data-testid="stChatInput"] button { color: #00f0ff !important; }
 
-/* ---------- FADED ARROW: KATABI NG ICON RAIL, MEDYO MATAAS ---------- */
-[data-testid="stExpander"] { position: fixed !important; left: 84px !important; bottom: 64px !important;
-  width: 280px !important; z-index: 9999 !important; background: transparent !important;
+/* ---------- API KEY: MALIIT NA ARROW SA TAAS NG NAV ---------- */
+[data-testid="stExpander"] { position: fixed !important; left: 14px !important; top: 72px !important;
+  width: 44px !important; z-index: 9999 !important; background: transparent !important;
   border: none !important; box-shadow: none !important; }
-[data-testid="stExpander"] summary { width: fit-content; padding: 0 4px !important; min-height: 0 !important; }
+[data-testid="stExpander"] summary { width: 44px; height: 22px; padding: 0 !important; min-height: 0 !important;
+  display: flex; align-items: center; justify-content: center; list-style: none; }
 [data-testid="stExpander"] summary svg { display: none !important; }
-[data-testid="stExpander"] summary p { font-size: 15px !important; color: rgba(120,150,170,.3) !important;
+[data-testid="stExpander"] summary p { font-size: 13px !important; color: rgba(120,150,170,.28) !important;
   margin: 0 !important; line-height: 1 !important; }
 [data-testid="stExpander"] summary:hover p { color: rgba(120,150,170,.75) !important; }
-[data-testid="stExpanderDetails"] { background: rgba(11,18,32,.96) !important; backdrop-filter: blur(10px);
+[data-testid="stExpanderDetails"] { position: fixed !important; left: 84px !important; top: 72px !important;
+  width: 300px !important; background: rgba(11,18,32,.96) !important; backdrop-filter: blur(10px);
   border: 1px solid rgba(0,240,255,.22) !important; border-radius: 12px; padding: 12px; }
 [data-testid="stExpanderDetails"] label, [data-testid="stExpanderDetails"] p {
   color: #9fe9ff !important; font-size: 13px !important; }
@@ -457,7 +465,9 @@ body.jstate-listening .eqm span { animation-duration: .6s !important; }
 
 RAIL_HTML = """
 <div class="rail">
-  <div class="logo">J</div>
+  <div class="logo">
+    <svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="2.2"/><ellipse cx="12" cy="12" rx="9" ry="4"/><ellipse cx="12" cy="12" rx="9" ry="4" transform="rotate(60 12 12)"/><ellipse cx="12" cy="12" rx="9" ry="4" transform="rotate(-60 12 12)"/></svg>
+  </div>
   <div class="ico on"><svg viewBox="0 0 24 24"><rect x="3" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="3" width="7" height="7" rx="1.5"/><rect x="3" y="14" width="7" height="7" rx="1.5"/><rect x="14" y="14" width="7" height="7" rx="1.5"/></svg></div>
   <div class="ico"><svg viewBox="0 0 24 24"><rect x="6" y="6" width="12" height="12" rx="2"/><path d="M9 2v4M15 2v4M9 18v4M15 18v4M2 9h4M2 15h4M18 9h4M18 15h4"/></svg></div>
   <div class="ico"><svg viewBox="0 0 24 24"><path d="M3 12h4l3-8 4 16 3-8h4"/></svg></div>
@@ -712,8 +722,8 @@ def memory_reply(text: str):
     if low in ("/memory", "memory", "show memory"):
         items = list_memories()
         if not items:
-            return "Wala pa akong long-term memory, Sir. Sabihin ang 'remember' at ang bagay na dapat kong tandaan.", \
-                   "Wala pa akong long-term memory, Sir."
+            msg = "Wala pa akong long-term memory, Sir. Sabihin ang 'remember' at ang bagay na dapat kong tandaan."
+            return msg, "Wala pa akong long-term memory, Sir."
         lines = "\n".join(f"- {m['content']}  ({m['created']})" for m in items)
         return f"**Long-term memory ({len(items)}):**\n{lines}", f"May {len(items)} na alaala, Sir."
     if low in ("forget memories", "/forget", "clear long-term memory"):
@@ -965,7 +975,7 @@ def dashboard_html() -> str:
             <div class="sic"><svg viewBox="0 0 24 24"><path d="M12 3l8 3v6c0 5-3.5 8-8 9-4.5-1-8-4-8-9V6z"/></svg></div>
             <div>
               <b>Lokal na Modo</b>
-              <p>Walang panlabas na aksyon. Ang API key ay nasa arrow sa kaliwang ibaba.</p>
+              <p>Walang panlabas na aksyon. Ang API key ay nasa arrow sa itaas ng navigation.</p>
             </div>
           </div>
         </div>
@@ -1029,7 +1039,7 @@ if user_text:
     elif static_out is not None:
         reply, spoken, agent = static_out, STATIC_SPOKEN, "system"
     elif client is None:
-        reply = ("Sir, kailangan ko ng Gemini API key. I-click ang maliit na arrow sa kaliwang ibaba "
+        reply = ("Sir, kailangan ko ng Gemini API key. I-click ang maliit na arrow sa itaas ng navigation "
                  "at ilagay ito, o i-save sa Codespaces Secrets bilang GEMINI_API_KEY.")
         spoken, agent = reply, "conversation"
         st.session_state.api_status = "NO KEY"
