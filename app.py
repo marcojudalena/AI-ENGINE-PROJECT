@@ -17,18 +17,21 @@ st.set_page_config(page_title="J.A.R.V.I.S.", page_icon="⚡", layout="wide",
                    initial_sidebar_state="collapsed")
 
 # ======================= CONFIG =======================
-MODEL = "gemini-3.5-flash-lite"
+MODEL_CHAIN = ["gemini-2.5-flash", "gemini-2.5-flash-lite"]   # unang susubukan ang una
 BASE_DIR = os.path.dirname(os.path.abspath(__file__))
 DB_PATH = os.path.join(BASE_DIR, "jarvis_memory.db")
 SESSION_ID = "main"
-MEMORY_TURNS = 10
-MAX_TOKENS = 2048
-DEEP_TOKENS = 4096
+MEMORY_TURNS = 8                 # ilang huling palitan ang ipapadala sa model (mas mabilis)
+MAX_TOKENS = 1024                # mas maikling sagot = mas mabilis
+DEEP_TOKENS = 3072
+REQUEST_TIMEOUT_MS = 45000       # 45 segundo, saka susubukan ulit
+RETRIES_PER_MODEL = 2
 GREETING = "All systems operational, sir. Awaiting your command."
 STATIC_SPOKEN = "Done, Sir. The full result is on screen."
 STATIC_WORDS = {"help", "money", "blueprint", "infographic"}
 SENSITIVE_RE = re.compile(r"AIza[0-9A-Za-z_\-]{20,}|sk-[0-9A-Za-z_\-]{20,}|password|passwd|api[ _-]?key|secret",
                           re.I)
+BUSY_HINTS = ("503", "429", "unavailable", "resource_exhausted", "overloaded", "high demand", "deadline")
 
 PERSONA = (
     "You are J.A.R.V.I.S., the calm, witty, loyal and brilliant AI of Tony Stark. "
@@ -772,12 +775,17 @@ def long_term_block() -> str:
     items = list_memories()
     if not items:
         return ""
-    facts = "\n".join(f"- {m['content']}" for m in items[-30:])
+    facts = "\n".join(f"- {m['content']}" for m in items[-20:])
     return f"\n\nLong-term notes about Sir (use only if relevant):\n{facts}"
 
 
+def _is_busy(err: Exception) -> bool:
+    text = str(err).lower()
+    return any(h in text for h in BUSY_HINTS)
+
+
 def ask(client, agent, prompt, deep, history):
-    """Multi-turn memory gamit ang types.Content, kasama ang long-term notes mula sa SQLite."""
+    """Retry na may backoff at fallback sa ibang model. Returns (reply, tokens, model_used)."""
     contents = []
     for m in history[-MEMORY_TURNS * 2:]:
         contents.append(types.Content(
@@ -791,21 +799,34 @@ def ask(client, agent, prompt, deep, history):
         system += "\nThink through the problem thoroughly before giving the final answer."
 
     base = {"system_instruction": system, "temperature": 0.5,
-            "max_output_tokens": DEEP_TOKENS if deep else MAX_TOKENS}
-    try:
-        cfg = types.GenerateContentConfig(
-            **base, thinking_config=types.ThinkingConfig(thinking_budget=2048 if deep else 512))
-        res = client.models.generate_content(model=MODEL, contents=contents, config=cfg)
-    except Exception as e:
-        if "thinking" not in str(e).lower():
-            raise
-        res = client.models.generate_content(model=MODEL, contents=contents,
-                                             config=types.GenerateContentConfig(**base))
+            "max_output_tokens": DEEP_TOKENS if deep else MAX_TOKENS,
+            "http_options": types.HttpOptions(timeout=REQUEST_TIMEOUT_MS)}
+    last_error = None
 
-    reply = (res.text or "").strip() or "I did not catch a clear answer, Sir. Please repeat the command."
-    usage = getattr(res, "usage_metadata", None)
-    tokens = getattr(usage, "total_token_count", 0) or 0
-    return reply, tokens
+    for model in MODEL_CHAIN:
+        for attempt in range(RETRIES_PER_MODEL):
+            try:
+                try:
+                    cfg = types.GenerateContentConfig(
+                        **base, thinking_config=types.ThinkingConfig(thinking_budget=1024 if deep else 0))
+                    res = client.models.generate_content(model=model, contents=contents, config=cfg)
+                except Exception as e:
+                    # Kung hindi suportado ang thinking config sa model, ulitin nang wala ito
+                    if "thinking" not in str(e).lower():
+                        raise
+                    res = client.models.generate_content(model=model, contents=contents,
+                                                         config=types.GenerateContentConfig(**base))
+                reply = (res.text or "").strip() or "I did not catch a clear answer, Sir. Please repeat the command."
+                usage = getattr(res, "usage_metadata", None)
+                tokens = getattr(usage, "total_token_count", 0) or 0
+                return reply, tokens, model
+            except Exception as e:
+                last_error = e
+                if not _is_busy(e):
+                    raise  # maling key, maling model, atbp.: huwag na ulitin
+                time.sleep(min(8, 1.5 * (2 ** attempt)))  # 1.5s, 3s, 6s...
+
+    raise RuntimeError(f"Busy pa ang lahat ng model, Sir. Subukan ulit sa isang minuto. ({str(last_error)[:150]})")
 
 
 def render_history(messages):
@@ -965,7 +986,7 @@ def dashboard_html() -> str:
             <div class="av"></div>
             <div>
               <div class="an">{escape(s.agent.upper())}</div>
-              <div class="as">Status: <span style="color:#34f5c5">{status_cls.upper()}</span></div>
+              <div class="as">Model: <span style="color:#34f5c5">{escape(s.get("model_used", "-"))}</span></div>
             </div>
           </div>
         </div>
@@ -1003,7 +1024,7 @@ def clear_memory():
 
 # ======================= SESSION =======================
 for k, v in {"reply_id": "", "reply_text": "", "api_status": "READY",
-             "latency": 0, "tokens": 0, "agent": "standby"}.items():
+             "latency": 0, "tokens": 0, "agent": "standby", "model_used": "-"}.items():
     st.session_state.setdefault(k, v)
 
 if "messages" not in st.session_state:
@@ -1049,8 +1070,9 @@ if user_text:
         deep = bool(re.search(r"\bdeep\b", user_text, re.I))
         t0 = time.perf_counter()
         try:
-            reply, tokens = ask(client, agent, prompt, deep, st.session_state.messages[:-1])
+            reply, tokens, used = ask(client, agent, prompt, deep, st.session_state.messages[:-1])
             st.session_state.api_status = "ONLINE"
+            st.session_state.model_used = used
         except Exception as e:
             reply = f"System error detected, Sir. {str(e)[:200]}"
             tokens = 0
