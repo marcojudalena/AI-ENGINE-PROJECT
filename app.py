@@ -1,6 +1,5 @@
 import base64
 import datetime
-import hashlib
 import os
 import re
 import time
@@ -11,28 +10,40 @@ import streamlit.components.v1 as components
 from google import genai
 from google.genai import types
 
-# ======================= CONFIG =======================
 st.set_page_config(page_title="J.A.R.V.I.S.", page_icon="⚡", layout="centered",
                    initial_sidebar_state="collapsed")
 
+# ======================= CONFIG =======================
 MODEL = "gemini-3.5-flash-lite"
 BASE_DIR = os.path.dirname(os.path.abspath(__file__))
-BG_VIDEO = os.path.join(BASE_DIR, "jarvis_bg.mp4")
 MEMORY_TURNS = 10
 MAX_TOKENS = 2048
 DEEP_TOKENS = 4096
 GREETING = "All systems operational, sir. Awaiting your command."
+STATIC_SPOKEN = "Done, Sir. The full result is on screen."
+STATIC_WORDS = {"help", "money", "blueprint", "infographic"}
 
-DEFAULT_PERSONA = (
+# Ilagay ang isa sa mga file na ito sa parehong folder ng app.py para maging background ng lab
+BG_FILES = [
+    ("jarvis_bg.mp4", "video/mp4"),
+    ("jarvis_bg.webm", "video/webm"),
+    ("jarvis_bg.jpg", "image/jpeg"),
+    ("jarvis_bg.jpeg", "image/jpeg"),
+    ("jarvis_bg.png", "image/png"),
+    ("jarvis_bg.webp", "image/webp"),
+]
+
+PERSONA = (
     "You are J.A.R.V.I.S., the calm, witty, loyal and brilliant AI of Tony Stark. "
-    "Confident, precise, with a little dry humor. Never break character."
+    "Speak with a calm British tone. Confident, precise, with a little dry humor. Never break character."
 )
 
+# Walang "identify the role/context/audience" dito para hindi na ulit-ulitin ng sagot ang mga label.
 BASE_RULES = (
     "Address the user as Sir. Reply in the user's language: English, Tagalog, or Taglish. "
     "Your reply is spoken aloud, so use no markdown symbols, no emojis, and no code blocks "
     "unless the user explicitly asks for code. "
-    "Before answering, identify the role, context, audience and required format, then follow them. "
+    "Never write labels such as Role, Context, Audience, or Required format in your reply. "
     "Lead with the direct answer, then the key reasoning in two or three short sentences. "
     "Never repeat yourself or restate the question. Ask at most one clarifying question, and only "
     "if the request cannot be answered at all. If you are not certain, say so and state your confidence. "
@@ -51,8 +62,6 @@ AGENTS = {
     "analyst": "You are a quantitative analyst. Work through calculations step by step, check units, and "
                "state assumptions.",
     "tutor": "You are a patient tutor. Explain simply and give one concrete example.",
-    "vision": "You are a vision analyst. Describe what is visible precisely. Separate facts from guesses "
-              "and flag anything unclear.",
 }
 
 KEYWORDS = {
@@ -66,9 +75,8 @@ KEYWORDS = {
     "tutor": ["explain", "teach", "learn", "meaning", "translate", "what is", "why", "how does", "definition"],
 }
 
-# Lahat ng slash command. Format: "command": (agent, instruction)
+# Slash command. Format: "command": (agent, instruction)
 COMMANDS = {
-    # Creator commands
     "hook": ("creative", "Write 5 scroll-stopping first lines for this topic. Number them."),
     "reelidea": ("creative", "Give 10 Reel ideas for this niche, one line each, with a hook for each."),
     "reel": ("creative", "Give 10 Reel ideas for this niche, one line each."),
@@ -95,13 +103,11 @@ COMMANDS = {
     "myth": ("creative", "Write a myth-versus-fact post."),
     "beforeafter": ("creative", "Write a before-and-after story structure. Do not invent results."),
     "relatable": ("creative", "Write a relatable everyday-life post."),
-    # Core commands
     "code": ("coding", "Solve this coding task. Give complete, correct code and a short explanation."),
     "plan": ("tasks", "Turn this into a clear step-by-step plan with priorities."),
     "research": ("research", "Give a structured answer with key points. State clearly if anything needs live data."),
     "calc": ("analyst", "Calculate step by step and state the final answer clearly."),
     "explain": ("tutor", "Explain simply with one concrete example."),
-    # Prompt-formula commands
     "roleplay": ("creative", "Act as the most relevant expert for this request and answer fully in that role."),
     "steps": ("tutor", "Break this into clear numbered steps, one action per step."),
     "eli5": ("tutor", "Explain like I am 5: very simple words and one everyday analogy."),
@@ -168,9 +174,6 @@ INFOGRAPHIC_PROMPT = (
     "rim lighting, no watermarks, no misspelled text, no real people, no logos."
 )
 
-STATIC_SPOKEN = "Done, Sir. The full result is on screen."
-STATIC_WORDS = {"help", "money", "blueprint", "infographic"}
-
 HELP_TEXT = (
     "**Special:** `/help` `/money` `/blueprint` `/infographic`\n\n"
     "**All commands:** " + "  ".join(f"`/{k}`" for k in COMMANDS) + "\n\n"
@@ -184,276 +187,180 @@ WELCOME = "Systems online, Sir. Say 'Jarvis' followed by your command, or type /
 CSS = """
 <style>
 @import url('https://fonts.googleapis.com/css2?family=Orbitron:wght@500;700&family=Exo+2:wght@400;500;600&display=swap');
-
-html, body { background: #02060c !important; }
-body { background: radial-gradient(ellipse at 50% 20%, #0b1d33 0%, #02060c 65%) fixed !important; }
+:root { color-scheme: dark; }
+html, body { background: #02050a !important; }
 .stApp, [data-testid="stAppViewContainer"], [data-testid="stMain"], [data-testid="stMainBlockContainer"],
 .main, .block-container { background: transparent !important; }
 .stApp { font-family: 'Exo 2', sans-serif; color: #e8fbff; }
 
-/* Itago ang Streamlit chrome, sidebar, at navigation arrow */
 header, [data-testid="stHeader"], [data-testid="stToolbar"], [data-testid="stDecoration"],
 [data-testid="stSidebar"], [data-testid="collapsedControl"], [data-testid="stStatusWidget"],
 #MainMenu, footer { display: none !important; }
-.block-container { padding-top: 1.2rem; padding-bottom: 8rem; max-width: 900px; }
 
-/* Bottom bar: transparent, walang puting background */
+.block-container { position: relative; z-index: 2; max-width: 980px; padding-top: 0.5rem; padding-bottom: 7rem; }
+
 [data-testid="stBottom"], [data-testid="stBottom"] > div,
 [data-testid="stBottomBlockContainer"], [data-testid="stBottomBlockContainer"] > div {
-    background: transparent !important; }
-[data-testid="stBottom"] { background: linear-gradient(180deg, rgba(2,6,12,0) 0%, rgba(2,6,12,.9) 45%) !important; }
+  background: transparent !important; }
+[data-testid="stBottom"] { background: linear-gradient(180deg, rgba(2,5,10,0), rgba(2,5,10,.9) 50%) !important; }
 
-[data-testid="stChatInput"], [data-testid="stChatInput"] > div {
-    background: rgba(5,14,28,.72) !important; backdrop-filter: blur(10px); -webkit-backdrop-filter: blur(10px);
-    border: 1px solid rgba(0,240,255,.7) !important; border-radius: 14px !important;
-    box-shadow: 0 0 18px rgba(0,240,255,.28); }
-[data-testid="stChatInput"] textarea { background: transparent !important; color: #bff7ff !important;
-    font-family: 'Exo 2', sans-serif !important; font-size: 17px !important; caret-color: #00f0ff; }
+/* ================= BUONG BACKGROUND NG LAB ================= */
+#jscene { position: fixed; inset: 0; z-index: 0; pointer-events: none; overflow: hidden;
+  background: radial-gradient(ellipse 70% 60% at 50% 36%, #1f4d72 0%, #0c2237 34%, #050d18 68%, #02050a 100%); }
+#jscene .dome { position: absolute; left: 50%; top: -90px; width: min(1000px, 130vw); height: 330px;
+  transform: translateX(-50%); border-radius: 0 0 50% 50%;
+  background: linear-gradient(180deg, #223245 0%, #0c141f 100%);
+  border-bottom: 2px solid rgba(60,200,255,.45); box-shadow: 0 20px 90px rgba(0,200,255,.18); }
+#jscene .dome::after { content: ""; position: absolute; left: 50%; bottom: -18px; width: 260px; height: 36px;
+  transform: translateX(-50%); border-radius: 50%; background: rgba(120,230,255,.55); filter: blur(10px); }
+#jscene .floor { position: absolute; left: -15%; right: -15%; bottom: -170px; height: 420px; border-radius: 50%;
+  background: radial-gradient(ellipse at center, #1a3247 0%, #0b1826 55%, transparent 72%);
+  border-top: 2px solid rgba(0,200,255,.35); }
+#jscene .pipe { position: absolute; bottom: 70px; width: 20px; height: 180px; border-radius: 14px;
+  background: linear-gradient(90deg, #0a2534, #47dcff 50%, #0a2534); box-shadow: 0 0 26px #00d8ff; }
+#jscene .pipe.p1 { left: 24%; transform: rotate(-16deg); }
+#jscene .pipe.p2 { left: 31%; transform: rotate(-6deg); height: 130px; }
+#jscene .pipe.p3 { right: 24%; transform: rotate(16deg); }
+#jscene .pipe.p4 { right: 31%; transform: rotate(6deg); height: 130px; }
+#jscene .gp { position: absolute; border-radius: 8px; border: 1px solid rgba(120,220,255,.5);
+  background: linear-gradient(135deg, rgba(120,220,255,.22), rgba(20,70,100,.14));
+  backdrop-filter: blur(6px); -webkit-backdrop-filter: blur(6px);
+  box-shadow: 0 0 22px rgba(0,200,255,.28);
+  background-image: repeating-linear-gradient(transparent 0 16px, rgba(120,220,255,.22) 16px 17px); }
+#jscene .gp1 { left: 4%; top: 12%; width: 17%; height: 22%; transform: perspective(700px) rotateY(18deg); }
+#jscene .gp2 { left: 9%; top: 40%; width: 14%; height: 18%; transform: perspective(700px) rotateY(12deg); }
+#jscene .gp3 { right: 4%; top: 10%; width: 20%; height: 26%; transform: perspective(700px) rotateY(-18deg); }
+#jscene .gp4 { right: 9%; top: 42%; width: 15%; height: 18%; transform: perspective(700px) rotateY(-12deg); }
+#jscene .shade { position: absolute; inset: 0;
+  background: radial-gradient(ellipse at 50% 30%, rgba(2,5,10,0) 0%, rgba(2,5,10,.55) 70%, rgba(2,5,10,.9) 100%); }
+#jscene.has-bg .dome, #jscene.has-bg .pipe, #jscene.has-bg .gp, #jscene.has-bg .floor { display: none; }
+#jbg { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; opacity: .85; }
+
+/* ================= STAGE (sphere, orbits, badge, wave) ================= */
+.stage { position: relative; height: 440px; margin: 0 -10px; }
+.stage .topbar { position: absolute; top: 0; left: 0; right: 0; display: flex; justify-content: space-between;
+  align-items: center; z-index: 5; }
+.live { font-family: 'Orbitron', sans-serif; color: #e8f6ff; border: 1px solid rgba(0,240,255,.6);
+  padding: 8px 14px; border-radius: 8px; background: rgba(4,14,26,.55); letter-spacing: 2px; font-size: 13px;
+  box-shadow: 0 0 16px rgba(0,240,255,.35); backdrop-filter: blur(10px); -webkit-backdrop-filter: blur(10px); }
+.live i { display: inline-block; width: 8px; height: 8px; border-radius: 50%; background: #ff3b3b;
+  margin-right: 9px; box-shadow: 0 0 10px #ff3b3b; animation: blink 1.2s infinite; vertical-align: middle; }
+.live em { font-style: normal; color: #ff4d4d; }
+@keyframes blink { 50% { opacity: .2; } }
+.brand { font-family: 'Orbitron', sans-serif; color: #ffb347; letter-spacing: 4px; font-size: 13px;
+  text-shadow: 0 0 10px rgba(255,122,24,.6); }
+
+.stage { --c: #00e5ff; --s: 9s; --p: 2.6s; }
+body.jstate-listening .stage { --s: 4s; --p: 1.5s; }
+body.jstate-thinking .stage  { --s: 1.4s; --p: .6s; --c: #ff7a18; }
+body.jstate-speaking .stage  { --s: 2.2s; --p: .9s; --c: #7dffd8; }
+
+.stage .ow { position: absolute; left: 50%; top: 200px; width: 0; height: 0; }
+.stage .ow.a { animation: spin var(--s) linear infinite; }
+.stage .ow.b { animation: spinrev calc(var(--s) * 1.6) linear infinite; }
+.stage .ow.c { animation: spin calc(var(--s) * 2.4) linear infinite; }
+.stage .orb { position: absolute; border-radius: 50%; border: 1.5px solid rgba(140,230,255,.6);
+  box-shadow: 0 0 12px rgba(0,229,255,.35); }
+.stage .o1 { width: 330px; height: 330px; left: -165px; top: -165px; transform: rotateX(72deg); }
+.stage .o2 { width: 400px; height: 400px; left: -200px; top: -200px; transform: rotateX(68deg) rotateY(30deg);
+  border-color: rgba(255,160,70,.6); border-style: dashed; }
+.stage .o3 { width: 460px; height: 460px; left: -230px; top: -230px; transform: rotateY(72deg) rotateX(18deg);
+  border-color: rgba(120,220,255,.35); }
+
+.stage .core { position: absolute; left: 50%; top: 200px; width: 230px; height: 230px; margin: -115px 0 0 -115px;
+  border-radius: 50%;
+  background: radial-gradient(circle at 44% 40%, #ffffff 0%, #d4faff 12%, var(--c) 40%, #0c5f88 72%, transparent 74%);
+  box-shadow: 0 0 60px var(--c), 0 0 140px rgba(0,200,255,.35);
+  animation: pulse var(--p) ease-in-out infinite; }
+.stage .ring-glow { position: absolute; left: 50%; top: 200px; width: 520px; height: 520px; margin: -260px 0 0 -260px;
+  border-radius: 50%; background: radial-gradient(circle, rgba(0,229,255,.18) 0%, transparent 62%); }
+
+.stage .lbls { position: absolute; bottom: 70px; left: 0; right: 0; text-align: center; }
+.lbl { display: none; font-family: 'Orbitron', sans-serif; font-size: 13px; letter-spacing: 4px; color: #9ff4ff;
+  text-shadow: 0 0 10px rgba(0,229,255,.6); }
+.lbl-idle { display: block; }
+body.jstate-listening .lbl-idle, body.jstate-thinking .lbl-idle, body.jstate-speaking .lbl-idle { display: none; }
+body.jstate-listening .lbl-listening, body.jstate-thinking .lbl-thinking,
+body.jstate-speaking .lbl-speaking { display: block; }
+body.jstate-thinking .lbl-thinking { color: #ffb347; }
+
+.wave { position: absolute; bottom: 0; left: 0; right: 0; display: flex; justify-content: center;
+  align-items: flex-end; gap: 5px; height: 56px; }
+.wave span { width: 5px; height: 6px; border-radius: 3px; opacity: .35;
+  background: linear-gradient(#7dffd8, #00e5ff); animation: wv .9s ease-in-out infinite alternate paused; }
+body.jstate-listening .wave span { animation-play-state: running; opacity: .7; animation-duration: 1.6s; }
+body.jstate-thinking .wave span { animation-play-state: running; opacity: .6; animation-duration: .5s;
+  background: linear-gradient(#ffb347, #ff7a18); }
+body.jstate-speaking .wave span { animation-play-state: running; opacity: 1; animation-duration: .45s; }
+@keyframes wv { from { height: 6px; } to { height: var(--h, 40px); } }
+@keyframes spin { to { transform: rotate(360deg); } }
+@keyframes spinrev { to { transform: rotate(-360deg); } }
+@keyframes pulse { 0%,100% { transform: scale(1); } 50% { transform: scale(1.1); } }
+
+/* ================= CHAT (glass) ================= */
+[data-testid="stChatMessage"] { background: rgba(5,14,26,.62) !important; backdrop-filter: blur(14px);
+  -webkit-backdrop-filter: blur(14px); border: 1px solid rgba(0,240,255,.25);
+  border-left: 3px solid #00f0ff; border-radius: 14px; box-shadow: 0 0 18px rgba(0,240,255,.10); }
+[data-testid="stMarkdownContainer"] p, [data-testid="stMarkdownContainer"] li {
+  color: #eafcff; font-size: 17px; line-height: 1.65; }
+[data-testid="stCaptionContainer"] p { color: #ffb347 !important; font-family: 'Orbitron', sans-serif;
+  letter-spacing: 2px; font-size: 12px !important; }
+
+[data-testid="stChatInput"] { background: rgba(5,14,28,.78) !important; border: 1px solid rgba(0,240,255,.7) !important;
+  border-radius: 14px !important; backdrop-filter: blur(12px); -webkit-backdrop-filter: blur(12px);
+  box-shadow: 0 0 18px rgba(0,240,255,.25) !important; }
+[data-testid="stChatInput"] div { background-color: transparent !important; }
+[data-testid="stChatInput"] textarea { background: transparent !important; color: #d6fbff !important;
+  font-family: 'Exo 2', sans-serif !important; font-size: 17px !important; caret-color: #00f0ff; }
 [data-testid="stChatInput"] textarea::placeholder { color: #5fb8c9 !important; opacity: 1; }
 [data-testid="stChatInput"] button { color: #00f0ff !important; }
 
-/* Glass chat bubbles */
-[data-testid="stChatMessage"] { background: rgba(6,18,34,.55) !important; backdrop-filter: blur(10px);
-    -webkit-backdrop-filter: blur(10px); border: 1px solid rgba(0,240,255,.25);
-    border-left: 3px solid #00f0ff; border-radius: 14px; box-shadow: 0 0 18px rgba(0,240,255,.10); }
-[data-testid="stMarkdownContainer"] p, [data-testid="stMarkdownContainer"] li {
-    color: #eafcff; font-size: 17px; line-height: 1.65; }
-[data-testid="stCaptionContainer"] p { color: #ffb347 !important; font-family: 'Orbitron', sans-serif;
-    letter-spacing: 2px; font-size: 12px !important; }
-
-/* Glass controls */
-[data-testid="stExpander"] { background: rgba(6,18,34,.6) !important; backdrop-filter: blur(10px);
-    border: 1px solid rgba(0,240,255,.3) !important; border-radius: 12px; }
-[data-testid="stExpander"] summary, [data-testid="stExpander"] p, [data-testid="stExpander"] label {
-    color: #9fe9ff !important; font-family: 'Orbitron', sans-serif; letter-spacing: 1px; }
-[data-testid="stExpander"] input, [data-testid="stExpander"] textarea {
-    background: #06121f !important; color: #d8fbff !important; border: 1px solid rgba(0,240,255,.4) !important; }
-[data-testid="stFileUploaderDropzone"] { background: rgba(6,18,34,.7) !important; }
-.stButton button, .stDownloadButton button {
-    background: rgba(0,240,255,.08) !important; color: #00f0ff !important;
-    border: 1px solid rgba(0,240,255,.6) !important; font-family: 'Orbitron', sans-serif;
-    letter-spacing: 1px; backdrop-filter: blur(8px); }
-.stButton button:hover, .stDownloadButton button:hover {
-    background: rgba(0,240,255,.2) !important; box-shadow: 0 0 16px rgba(0,240,255,.45); }
-
-/* Live badge, brand, at telemetry */
-.topbar { display:flex; justify-content:space-between; align-items:center; margin: 0 0 10px; }
-.live { font-family:'Orbitron', sans-serif; color:#00f0ff; border:1px solid rgba(0,240,255,.6);
-    padding:7px 14px; border-radius:8px; background:rgba(0,240,255,.08); letter-spacing:2px;
-    font-size:13px; box-shadow:0 0 14px rgba(0,240,255,.35); backdrop-filter: blur(10px); }
-.live i { display:inline-block; width:9px; height:9px; border-radius:50%; background:#00f0ff;
-    margin-right:9px; box-shadow:0 0 10px #00f0ff; animation: blink 1.2s infinite; vertical-align:middle; }
-@keyframes blink { 50% { opacity: .2; } }
-.brand { font-family:'Orbitron', sans-serif; color:#ffb347; letter-spacing:4px; font-size:16px;
-    text-shadow:0 0 10px rgba(255,122,24,.6); }
-.model { font-family:'Exo 2', sans-serif; color:#7ef6ff; font-size:12px; letter-spacing:1px; opacity:.85; }
-.tele { display:flex; gap:10px; flex-wrap:wrap; justify-content:center; margin: 8px 0 14px; }
-.tele div { background: rgba(6,18,34,.55); backdrop-filter: blur(10px); border:1px solid rgba(0,240,255,.25);
-    border-radius:10px; padding:8px 12px; font-size:14px; color:#bfefff; }
-.tele b { color:#00f0ff; }
-
-/* Background video layer */
-#jbg { position: fixed; inset: 0; width: 100vw; height: 100vh; object-fit: cover; z-index: -1;
-    filter: brightness(.6) saturate(1.15); pointer-events: none; }
-#jdim { position: fixed; inset: 0; z-index: -1; pointer-events: none;
-    background: radial-gradient(ellipse at center, rgba(2,6,12,.25) 0%, rgba(2,6,12,.85) 100%); }
+/* ================= ISANG FADED ARROW, KALIWANG IBABA ================= */
+[data-testid="stExpander"] { position: fixed !important; left: 10px !important; bottom: 8px !important;
+  width: 300px !important; z-index: 9999 !important; background: transparent !important;
+  border: none !important; box-shadow: none !important; }
+[data-testid="stExpander"] summary { width: fit-content; padding: 0 4px !important; min-height: 0 !important; }
+[data-testid="stExpander"] summary svg { display: none !important; }
+[data-testid="stExpander"] summary p { font-size: 14px !important; color: rgba(120,160,175,.35) !important;
+  margin: 0 !important; line-height: 1 !important; }
+[data-testid="stExpander"] summary:hover p { color: rgba(120,160,175,.8) !important; }
+[data-testid="stExpanderDetails"] { background: rgba(6,18,34,.88) !important; backdrop-filter: blur(10px);
+  border: 1px solid rgba(0,240,255,.25) !important; border-radius: 12px; padding: 12px; }
+[data-testid="stExpanderDetails"] label, [data-testid="stExpanderDetails"] p {
+  color: #9fe9ff !important; font-size: 13px !important; }
+[data-testid="stExpanderDetails"] input {
+  background: #06121f !important; color: #d8fbff !important; border: 1px solid rgba(0,240,255,.4) !important; }
+[data-testid="stExpanderDetails"] button { background: rgba(0,240,255,.08) !important; color: #00f0ff !important;
+  border: 1px solid rgba(0,240,255,.6) !important; font-size: 12px !important; }
 </style>
 """
 
-# ======================= HUD (animated, runs in the browser) =======================
-HUD_HTML = r"""
+# ======================= VOICE + BRIDGE (browser side) =======================
+VOICE_HTML = r"""
 <!DOCTYPE html>
 <html><head><meta charset="utf-8">
 <style>
 @import url('https://fonts.googleapis.com/css2?family=Orbitron:wght@500;700&family=Exo+2:wght@400;600&display=swap');
-html, body { margin:0; height:100%; background:transparent; overflow:hidden; }
-#hud { position:relative; width:100%; height:600px; box-sizing:border-box; border-radius:18px; overflow:hidden;
-  background: rgba(3,12,24,.38); border:1px solid rgba(0,240,255,.35);
-  box-shadow: 0 0 30px rgba(0,240,255,.12) inset; font-family:'Exo 2', sans-serif; color:#e8fbff;
-  cursor:pointer; user-select:none; }
-#cv { position:absolute; left:0; top:0; width:100%; height:100%; }
-#title { position:absolute; top:14px; left:0; right:0; text-align:center; font-family:Orbitron, sans-serif;
-  font-size:20px; letter-spacing:6px; color:#00f0ff; text-shadow:0 0 14px rgba(0,240,255,.85); }
-#status { position:absolute; top:48px; left:0; right:0; text-align:center; font-family:Orbitron, sans-serif;
-  font-size:12px; letter-spacing:3px; color:#7ef6ff; }
-#err { position:absolute; top:70px; left:0; right:0; text-align:center; font-size:14px; color:#ff9a4d; min-height:18px; }
-#you { position:absolute; top:372px; left:40px; right:40px; text-align:center; font-size:20px; color:#c8f8ff;
-  min-height:28px; text-shadow:0 0 8px rgba(0,240,255,.5); }
-#jbox { position:absolute; left:30px; right:30px; bottom:12px; height:140px; box-sizing:border-box; padding:12px 18px;
-  border-radius:14px; background:rgba(4,18,34,.5); border:1px solid rgba(0,240,255,.35);
-  box-shadow:0 0 22px rgba(0,240,255,.12); overflow:hidden; }
-#jlabel { font-family:Orbitron, sans-serif; font-size:11px; letter-spacing:3px; color:#ffb347; margin-bottom:6px; }
-#jtxt { font-size:19px; line-height:1.5; color:#8fe7f5; overflow-y:auto; max-height:92px; }
-#jtxt .hi { color:#ffffff; text-shadow:0 0 10px rgba(255,255,255,.6); }
-#enable { position:absolute; inset:0; display:flex; align-items:center; justify-content:center;
-  background:rgba(2,6,12,.35); font-family:Orbitron, sans-serif; letter-spacing:3px; color:#00f0ff; font-size:15px; }
-#enable span { border:1px solid #00f0ff; padding:14px 22px; border-radius:10px; background:rgba(2,10,20,.6);
-  box-shadow:0 0 20px rgba(0,240,255,.45); }
+html, body { margin:0; background:transparent; overflow:hidden; font-family:'Exo 2', sans-serif; }
+#mic { display:block; margin:0 auto; padding:9px 20px; border-radius:12px; border:1px solid #00f0ff;
+  background:rgba(2,12,22,.6); color:#00f0ff; font-family:Orbitron, monospace; letter-spacing:3px; font-size:12px;
+  cursor:pointer; box-shadow:0 0 18px rgba(0,240,255,.35); }
+#mic:hover { background:rgba(0,240,255,.15); }
+#msg { text-align:center; color:#7ef6ff; font-size:14px; min-height:18px; margin-top:6px; }
 </style></head>
 <body>
-<div id="hud">
-  <canvas id="cv"></canvas>
-  <div id="title">J.A.R.V.I.S. // NEURAL CORE</div>
-  <div id="status">STANDBY  //  SAY "JARVIS"</div>
-  <div id="err"></div>
-  <div id="you"></div>
-  <div id="jbox"><div id="jlabel">JARVIS</div><div id="jtxt"></div></div>
-  <div id="enable"><span>🎙 TAP TO ACTIVATE MIC</span></div>
-</div>
+<button id="mic">🎙  TAP TO ACTIVATE MIC</button>
+<div id="msg"></div>
 <script>
 (function () {
-  const $ = id => document.getElementById(id);
-  const hud = $('hud'), cv = $('cv'), g = cv.getContext('2d');
-  const statusEl = $('status'), errEl = $('err'), youEl = $('you'), jtxt = $('jtxt'), enableEl = $('enable');
+  const P = window.parent, D = P.document;
   const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
+  const btn = document.getElementById('mic'), msg = document.getElementById('msg');
+  const CLS = ['jstate-idle', 'jstate-listening', 'jstate-thinking', 'jstate-speaking'];
+  let rec = null, recRunning = false, wantListen = false;
+  let armedUntil = 0, pendingUntil = 0, cooldownUntil = 0;
+  let voice = null, bootDone = false, lastId = null, voiceOn = true;
 
-  let W = 0, H = 0, DPR = 1;
-  function fit() {
-    DPR = window.devicePixelRatio || 1;
-    W = cv.clientWidth; H = cv.clientHeight;
-    cv.width = Math.round(W * DPR); cv.height = Math.round(H * DPR);
-    g.setTransform(DPR, 0, 0, DPR, 0, 0);
-  }
-  window.addEventListener('resize', fit);
-  fit();
-
-  const PAL = { idle:[0,190,220], listening:[0,240,255], thinking:[255,122,24], speaking:[0,255,200] };
-  const SPD = { idle:0.35, listening:1.3, thinking:3.6, speaking:2.2 };
-  const LABEL = { idle:'STANDBY  //  SAY "JARVIS"', listening:'LISTENING, SIR',
-                  thinking:'DEEP ANALYSIS IN PROGRESS', speaking:'SPEAKING' };
-
-  let col = PAL.idle.slice(), spd = SPD.idle, ang = 0, t = 0, kick = 0, state = 'idle', lastLabel = '';
-  let pendingUntil = 0, armedUntil = 0, cooldownUntil = 0;
-  let wantListen = false, recRunning = false, rec = null;
-  let voiceOn = true, bootDone = false, lastId = null, voice = null;
-
-  const NODES = Array.from({ length: 24 }, () => ({
-    a: Math.random() * 6.283, r: 1.15 + Math.random() * 0.28,
-    s: (0.2 + Math.random() * 0.5) * (Math.random() < 0.5 ? -1 : 1), p: Math.random() * 6.283
-  }));
-  const BARS = 44;
-  const bars = new Array(BARS).fill(0.05);
-
-  function esc(s) {
-    return s.replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
-  }
-
-  function computeState() {
-    if (window.speechSynthesis && speechSynthesis.speaking) return 'speaking';
-    if (pendingUntil > Date.now()) return 'thinking';
-    if (armedUntil > Date.now()) return 'listening';
-    return 'idle';
-  }
-
-  function frame() {
-    requestAnimationFrame(frame);
-    t += 1 / 60;
-    state = computeState();
-    const tg = PAL[state];
-    for (let i = 0; i < 3; i++) col[i] += (tg[i] - col[i]) * 0.05;
-    spd += (SPD[state] - spd) * 0.04;
-    ang += spd * 0.012;
-    kick *= 0.9;
-    if (state !== lastLabel) { statusEl.textContent = LABEL[state]; lastLabel = state; }
-
-    const R = Math.min(W, H) * 0.18, cx = W / 2, cy = H * 0.36;
-    const rgb = a => `rgba(${col[0]|0},${col[1]|0},${col[2]|0},${a})`;
-    g.clearRect(0, 0, W, H);
-
-    // floor grid
-    const fy = H * 0.64, shift = (t * 0.35) % 1;
-    g.lineWidth = 1;
-    for (let k = 0; k < 9; k++) {
-      const f = (k + shift) / 9, y = fy + f * f * (H - fy);
-      g.strokeStyle = rgb(0.05 + 0.12 * f);
-      g.beginPath(); g.moveTo(0, y); g.lineTo(W, y); g.stroke();
-    }
-    for (let i = -8; i <= 8; i++) {
-      g.strokeStyle = rgb(0.06);
-      g.beginPath(); g.moveTo(cx + i * W * 0.02, fy); g.lineTo(cx + i * W * 0.14, H); g.stroke();
-    }
-
-    // scanlines and moving scan beam
-    g.fillStyle = 'rgba(0,240,255,0.03)';
-    for (let y = 0; y < H; y += 4) g.fillRect(0, y, W, 1);
-    const sy = (t * 70) % H;
-    const gr = g.createLinearGradient(0, sy - 30, 0, sy + 30);
-    gr.addColorStop(0, 'rgba(0,240,255,0)'); gr.addColorStop(0.5, rgb(0.12)); gr.addColorStop(1, 'rgba(0,240,255,0)');
-    g.fillStyle = gr; g.fillRect(0, sy - 30, W, 60);
-
-    // rotating rings
-    const arc = (r, s, len, w, c) => {
-      g.beginPath(); g.arc(cx, cy, r, s, s + len); g.strokeStyle = c; g.lineWidth = w; g.stroke();
-    };
-    arc(R * 1.25, ang, 1.2, 3, rgb(0.95));
-    arc(R * 1.25, ang + Math.PI, 1.2, 3, rgb(0.95));
-    arc(R * 1.08, -ang * 1.7, 0.9, 4, 'rgba(255,122,24,0.9)');
-    arc(R * 1.08, -ang * 1.7 + Math.PI, 0.9, 4, 'rgba(255,122,24,0.9)');
-    if (state === 'thinking') arc(R * 1.45, ang * 4, 1.4, 2, 'rgba(255,179,71,0.9)');
-
-    g.setLineDash([3, 7]);
-    g.beginPath(); g.arc(cx, cy, R * 0.82, 0, 6.283);
-    g.strokeStyle = rgb(0.55); g.lineWidth = 1; g.stroke();
-    g.setLineDash([]);
-
-    for (let i = 0; i < 60; i++) {
-      const a = i / 60 * 6.283 + ang * 0.5;
-      const r1 = R * 1.3, r2 = R * (i % 5 ? 1.34 : 1.37);
-      g.beginPath();
-      g.moveTo(cx + Math.cos(a) * r1, cy + Math.sin(a) * r1);
-      g.lineTo(cx + Math.cos(a) * r2, cy + Math.sin(a) * r2);
-      g.strokeStyle = rgb(0.5); g.lineWidth = 1; g.stroke();
-    }
-
-    // neural nodes
-    const P = NODES.map(n => {
-      n.a += n.s * spd * 0.008;
-      const rr = R * (n.r + 0.04 * Math.sin(t * 1.6 + n.p));
-      return [cx + Math.cos(n.a) * rr, cy + Math.sin(n.a) * rr];
-    });
-    for (let i = 0; i < P.length; i++) {
-      for (let j = i + 1; j < P.length; j++) {
-        const d = Math.hypot(P[i][0] - P[j][0], P[i][1] - P[j][1]);
-        if (d < R * 0.55) {
-          g.strokeStyle = rgb(0.25 * (1 - d / (R * 0.55)));
-          g.lineWidth = 1;
-          g.beginPath(); g.moveTo(P[i][0], P[i][1]); g.lineTo(P[j][0], P[j][1]); g.stroke();
-        }
-      }
-    }
-    g.fillStyle = rgb(0.9);
-    P.forEach(p => { g.beginPath(); g.arc(p[0], p[1], 2, 0, 6.283); g.fill(); });
-
-    // core: pulses harder when thinking or speaking
-    const amp = (state === 'speaking' ? 0.16 : state === 'thinking' ? 0.10 : state === 'listening' ? 0.06 : 0.02)
-              + kick * 0.25;
-    const beat = 1 + amp * Math.sin(t * (state === 'idle' ? 1.6 : state === 'thinking' ? 6 : 4.5));
-    const cr = R * 0.3 * beat;
-    const glow = g.createRadialGradient(cx, cy, 0, cx, cy, cr * 2.6);
-    glow.addColorStop(0, 'rgba(255,255,255,0.9)');
-    glow.addColorStop(0.3, rgb(0.85));
-    glow.addColorStop(1, rgb(0));
-    g.fillStyle = glow;
-    g.beginPath(); g.arc(cx, cy, cr * 2.6, 0, 6.283); g.fill();
-    g.fillStyle = '#ffffff';
-    g.beginPath(); g.arc(cx, cy, cr * 0.45, 0, 6.283); g.fill();
-
-    // audio waveform bars
-    const bw = W * 0.8 / BARS, by = 430;
-    for (let i = 0; i < BARS; i++) {
-      let tgt;
-      if (state === 'speaking') tgt = 0.25 + 0.75 * Math.abs(Math.sin(t * 9 + i * 0.55 + Math.sin(i * 1.3) * 1.5)) * (0.7 + kick * 0.5);
-      else if (state === 'listening') tgt = 0.14 + 0.1 * Math.sin(t * 4 + i * 0.4);
-      else if (state === 'thinking') tgt = 0.2 + 0.2 * Math.sin(t * 12 + i * 0.7);
-      else tgt = 0.05;
-      bars[i] += (tgt - bars[i]) * 0.25;
-      const h = Math.max(2, bars[i] * 28);
-      g.fillStyle = rgb(0.9);
-      g.fillRect(W * 0.1 + i * bw + bw * 0.2, by - h / 2, bw * 0.6, h);
-    }
-  }
-
-  // ---------- voice output (calm British AI tone) ----------
   function pickVoice() {
     if (!window.speechSynthesis) return;
     const vs = speechSynthesis.getVoices() || [];
@@ -463,135 +370,22 @@ html, body { margin:0; height:100%; background:transparent; overflow:hidden; }
   }
   if (window.speechSynthesis) { speechSynthesis.onvoiceschanged = pickVoice; pickVoice(); }
 
-  function showJ(text, idx) {
-    const i = Math.max(0, Math.min(idx, text.length));
-    jtxt.innerHTML = '<span class="hi">' + esc(text.slice(0, i)) + '</span>' + esc(text.slice(i));
-    jtxt.scrollTop = jtxt.scrollHeight;
+  function computeState() {
+    if (window.speechSynthesis && speechSynthesis.speaking) return 'speaking';
+    if (pendingUntil > Date.now()) return 'thinking';
+    if (armedUntil > Date.now()) return 'listening';
+    return 'idle';
   }
 
-  function speak(text) {
-    const clean = text.replace(/[*#_`>|~]/g, '').replace(/\s+/g, ' ').trim();
-    if (!window.speechSynthesis || !voiceOn) { showJ(clean, clean.length); return; }
-    speechSynthesis.cancel();
-    showJ(clean, 0);
-    const u = new SpeechSynthesisUtterance(clean);
-    if (voice) u.voice = voice;
-    u.rate = 0.95; u.pitch = 0.8; u.volume = 1;
-    u.onboundary = e => {
-      if (e.name === 'word') { kick = 1; showJ(clean, e.charIndex + (e.charLength || 0)); }
-    };
-    const done = () => { kick = 0; cooldownUntil = Date.now() + 700; showJ(clean, clean.length); };
-    u.onend = done;
-    u.onerror = done;
-    speechSynthesis.speak(u);
-  }
-
-  setInterval(() => {
-    if (window.speechSynthesis && speechSynthesis.speaking) { speechSynthesis.pause(); speechSynthesis.resume(); }
-  }, 10000);
-
-  // ---------- voice input (wake word + live subtitles) ----------
-  function setErr(m) { errEl.textContent = m || ''; }
-
-  function setupRec() {
-    if (!SR) { setErr('Gamitin ang Chrome o Edge para sa voice.'); return; }
-    rec = new SR();
-    rec.continuous = true;
-    rec.interimResults = true;
-    rec.lang = 'en-US';
-    rec.onresult = onResult;
-    rec.onstart = () => { recRunning = true; setErr(''); };
-    rec.onend = () => { recRunning = false; if (wantListen) setTimeout(safeStart, 300); };
-    rec.onerror = e => {
-      if (e.error === 'not-allowed' || e.error === 'service-not-allowed') {
-        wantListen = false;
-        setErr('Naka-block ang mic. Payagan ito sa browser.');
-        enableEl.style.display = 'flex';
-      } else if (e.error === 'audio-capture') {
-        wantListen = false; setErr('Walang mic na nakita.');
-      } else if (e.error === 'network') {
-        setErr('Kailangan ng internet para sa voice recognition.');
-      }
-    };
-  }
-
-  function safeStart() {
-    if (!rec || recRunning) return;
-    try { rec.start(); } catch (err) { /* already running */ }
-  }
-
-  function startVoice() {
-    enableEl.style.display = 'none';
-    if (!rec) setupRec();
-    if (!rec) return;
-    wantListen = true;
-    safeStart();
-    if (window.speechSynthesis) {
-      const w = new SpeechSynthesisUtterance(' '); w.volume = 0; speechSynthesis.speak(w);
-    }
-  }
-  hud.addEventListener('click', startVoice);
-
-  function onResult(e) {
-    const st0 = computeState();
-    if (st0 !== 'idle' && st0 !== 'listening') return;   // huwag pakinggan ang sarili
-    if (Date.now() < cooldownUntil) return;
-    let interim = '', fin = '';
-    for (let i = e.resultIndex; i < e.results.length; i++) {
-      const r = e.results[i];
-      if (r.isFinal) fin += r[0].transcript; else interim += r[0].transcript;
-    }
-    if (interim) youEl.textContent = interim;
-    const text = fin.trim();
-    if (!text) return;
-    youEl.textContent = text;
-    handle(text);
-  }
-
-  function handle(orig) {
-    const m = orig.match(/\b(jarvis|javis|jarbis)\b[,.!?\s]*(.*)$/i);
-    if (m) {
-      const cmd = m[2].trim();
-      if (cmd) submit(cmd);
-      else { armedUntil = Date.now() + 9000; youEl.textContent = 'Listening, Sir...'; }
-      return;
-    }
-    if (Date.now() < armedUntil) { armedUntil = 0; submit(orig); }
-  }
-
-  function submit(cmd) {
-    armedUntil = 0;
-    youEl.textContent = cmd;
-    try {
-      const doc = window.parent.document;
-      const ta = doc.querySelector('[data-testid="stChatInput"] textarea');
-      if (!ta) { setErr('Hindi ma-access ang chat box. I-refresh ang page.'); return; }
-      const setter = Object.getOwnPropertyDescriptor(window.parent.HTMLTextAreaElement.prototype, 'value').set;
-      setter.call(ta, cmd);
-      ta.dispatchEvent(new Event('input', { bubbles: true }));
-      pendingUntil = Date.now() + 90000;
-      setTimeout(() => {
-        const btn = doc.querySelector('[data-testid="stChatInput"] button');
-        if (btn && !btn.disabled) btn.click();
-        else ta.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', code: 'Enter', keyCode: 13, which: 13, bubbles: true }));
-      }, 150);
-    } catch (err) {
-      setErr('Hindi ma-access ang chat box. I-refresh ang page.');
-    }
-  }
-
-  // ---------- bridge: reads Python state from the page ----------
   function decode(b64) {
     try {
       const bin = atob(b64);
-      const bytes = Uint8Array.from(bin, c => c.charCodeAt(0));
-      return new TextDecoder().decode(bytes);
+      return new TextDecoder().decode(Uint8Array.from(bin, c => c.charCodeAt(0)));
     } catch (e) { return ''; }
   }
 
-  function bridge() {
-    let b = null;
-    try { b = window.parent.document.getElementById('jarvis-bridge'); } catch (e) { return; }
+  function readBridge() {
+    const b = D.getElementById('jarvis-bridge');
     if (!b) return;
     voiceOn = b.dataset.voice === '1';
     if (b.dataset.thinking === '1') pendingUntil = Math.max(pendingUntil, Date.now() + 90000);
@@ -604,13 +398,111 @@ html, body { margin:0; height:100%; background:transparent; overflow:hidden; }
       if (text) speak(text);
     }
   }
-  setInterval(bridge, 150);
 
-  // ---------- start ----------
-  setupRec();
-  wantListen = true;
-  safeStart();
-  requestAnimationFrame(frame);
+  function tick() {
+    const s = computeState();
+    if (!D.body.classList.contains('jstate-' + s)) {
+      D.body.classList.remove(...CLS);
+      D.body.classList.add('jstate-' + s);
+    }
+    readBridge();
+  }
+  setInterval(tick, 120);
+
+  function speak(text) {
+    const clean = text.replace(/[*#_`>|~]/g, '').replace(/\s+/g, ' ').trim();
+    if (!clean || !window.speechSynthesis || !voiceOn) return;
+    speechSynthesis.cancel();
+    const u = new SpeechSynthesisUtterance(clean);
+    if (voice) u.voice = voice;
+    u.lang = voice ? voice.lang : 'en-GB';
+    u.rate = 0.95; u.pitch = 0.8; u.volume = 1;
+    const done = () => { cooldownUntil = Date.now() + 700; };
+    u.onend = done; u.onerror = done;
+    speechSynthesis.speak(u);
+  }
+  setInterval(() => {
+    if (window.speechSynthesis && speechSynthesis.speaking) { speechSynthesis.pause(); speechSynthesis.resume(); }
+  }, 10000);
+
+  function setup() {
+    if (!SR) { msg.textContent = 'Gamitin ang Chrome o Edge para sa boses.'; return false; }
+    rec = new SR();
+    rec.continuous = true;
+    rec.interimResults = true;
+    rec.lang = 'en-US';
+    rec.onresult = onResult;
+    rec.onstart = () => { recRunning = true; msg.textContent = ''; };
+    rec.onend = () => { recRunning = false; if (wantListen) setTimeout(start, 300); };
+    rec.onerror = e => {
+      if (e.error === 'not-allowed' || e.error === 'service-not-allowed') {
+        wantListen = false; msg.textContent = 'Naka-block ang mic. Payagan ito sa browser.';
+      } else if (e.error === 'audio-capture') {
+        wantListen = false; msg.textContent = 'Walang mic na nakita.';
+      } else if (e.error === 'network') {
+        msg.textContent = 'Kailangan ng internet para sa boses.';
+      }
+    };
+    return true;
+  }
+
+  function start() {
+    if (!rec || recRunning) return;
+    try { rec.start(); } catch (e) { /* already running */ }
+  }
+
+  btn.addEventListener('click', () => {
+    if (!rec && !setup()) return;
+    wantListen = !wantListen;
+    if (wantListen) {
+      start();
+      btn.textContent = '🎙  MIC ON';
+      try { const w = new SpeechSynthesisUtterance(' '); w.volume = 0; speechSynthesis.speak(w); } catch (e) {}
+    } else {
+      try { rec.stop(); } catch (e) {}
+      btn.textContent = '🎙  TAP TO ACTIVATE MIC';
+    }
+  });
+
+  function onResult(e) {
+    if (computeState() === 'speaking' || Date.now() < cooldownUntil) return;
+    let fin = '', interim = '';
+    for (let i = e.resultIndex; i < e.results.length; i++) {
+      const r = e.results[i];
+      if (r.isFinal) fin += r[0].transcript; else interim += r[0].transcript;
+    }
+    msg.textContent = (fin || interim).trim();
+    const text = fin.trim();
+    if (!text) return;
+    handle(text.toLowerCase());
+  }
+
+  function handle(text) {
+    const m = text.match(/\b(jarvis|javis|jarbis)\b[,.!?\s]*(.*)$/);
+    if (m) {
+      const cmd = m[2].trim();
+      if (cmd) submit(cmd);
+      else { armedUntil = Date.now() + 9000; msg.textContent = 'Listening, Sir...'; }
+      return;
+    }
+    if (armedUntil > Date.now()) { armedUntil = 0; submit(text); }
+  }
+
+  function submit(cmd) {
+    armedUntil = 0;
+    msg.textContent = cmd;
+    const ta = D.querySelector('[data-testid="stChatInput"] textarea');
+    if (!ta) { msg.textContent = 'Hindi ma-access ang chat box. I-refresh ang page.'; return; }
+    const setter = Object.getOwnPropertyDescriptor(P.HTMLTextAreaElement.prototype, 'value').set;
+    setter.call(ta, cmd);
+    ta.dispatchEvent(new Event('input', { bubbles: true }));
+    pendingUntil = Date.now() + 90000;
+    setTimeout(() => {
+      const b = D.querySelector('[data-testid="stChatInput"] button');
+      if (b && !b.disabled) b.click();
+      else ta.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', code: 'Enter', keyCode: 13, which: 13, bubbles: true }));
+    }, 150);
+  }
 })();
 </script>
 </body></html>
@@ -630,12 +522,14 @@ def secret_key() -> str:
 
 
 @st.cache_data(show_spinner=False)
-def load_bg_video() -> str:
-    """Binabasa ang jarvis_bg.mp4 kung nandoon. Kung wala, walang background video at gagana ang CSS fallback."""
-    if not os.path.isfile(BG_VIDEO):
-        return ""
-    with open(BG_VIDEO, "rb") as f:
-        return base64.b64encode(f.read()).decode("ascii")
+def load_bg():
+    """Hahanapin ang unang background file sa folder. Kung wala, gagamitin ang CSS na lab."""
+    for name, mime in BG_FILES:
+        path = os.path.join(BASE_DIR, name)
+        if os.path.isfile(path):
+            with open(path, "rb") as f:
+                return mime, base64.b64encode(f.read()).decode("ascii")
+    return "", ""
 
 
 def static_reply(text: str):
@@ -644,9 +538,8 @@ def static_reply(text: str):
     if not parts:
         return None
     first = parts[0].lower()
-    is_slash = first.startswith("/")
     word = first.lstrip("/")
-    if word in STATIC_WORDS and (is_slash or len(parts) == 1):
+    if word in STATIC_WORDS and (first.startswith("/") or len(parts) == 1):
         if word == "help":
             return HELP_TEXT
         if word == "money":
@@ -658,9 +551,7 @@ def static_reply(text: str):
     return None
 
 
-def route(text: str, has_image: bool) -> str:
-    if has_image:
-        return "vision"
+def route(text: str) -> str:
     low = text.lower()
     scores = {}
     for agent, words in KEYWORDS.items():
@@ -686,21 +577,17 @@ def bridge_html(thinking: bool, reply_id: str, reply_text: str, voice_on: bool) 
             f'data-id="{reply_id}" data-text="{b64}" data-voice="{int(voice_on)}"></div>')
 
 
-def ask(client, agent, prompt, deep, image, mime, persona, history):
-    """Multi-turn memory gamit ang types.Content. Ang history ay listahan ng dating messages."""
+def ask(client, agent, prompt, deep, history):
+    """Multi-turn memory gamit ang types.Content."""
     contents = []
     for m in history[-MEMORY_TURNS * 2:]:
         contents.append(types.Content(
             role="user" if m["role"] == "user" else "model",
             parts=[types.Part.from_text(text=m["content"])],
         ))
-    parts = []
-    if image:
-        parts.append(types.Part.from_bytes(data=image, mime_type=mime))
-    parts.append(types.Part.from_text(text=prompt))
-    contents.append(types.Content(role="user", parts=parts))
+    contents.append(types.Content(role="user", parts=[types.Part.from_text(text=prompt)]))
 
-    system = f"{persona.strip() or DEFAULT_PERSONA}\n\nCurrent role: {AGENTS[agent]}\n\n{BASE_RULES}"
+    system = f"{PERSONA}\n\nCurrent role: {AGENTS[agent]}\n\n{BASE_RULES}"
     if deep:
         system += "\nThink through the problem thoroughly before giving the final answer."
 
@@ -708,9 +595,7 @@ def ask(client, agent, prompt, deep, image, mime, persona, history):
             "max_output_tokens": DEEP_TOKENS if deep else MAX_TOKENS}
     try:
         cfg = types.GenerateContentConfig(
-            **base,
-            thinking_config=types.ThinkingConfig(thinking_budget=2048 if deep else 512),
-        )
+            **base, thinking_config=types.ThinkingConfig(thinking_budget=2048 if deep else 512))
         res = client.models.generate_content(model=MODEL, contents=contents, config=cfg)
     except Exception as e:
         if "thinking" not in str(e).lower():
@@ -731,116 +616,93 @@ def render_history(messages):
         return
     for m in messages:
         with st.chat_message(m["role"], avatar="👤" if m["role"] == "user" else "⚡"):
-            if m.get("agent"):
+            if m.get("agent") and m["role"] == "assistant":
                 st.caption(f"AGENT: {m['agent'].upper()}")
-            if m.get("img"):
-                st.image(m["img"], width=320)
             st.markdown(m["content"])
 
 
-def render_tele(slot):
-    s = st.session_state
-    dot = "🟢" if s.api_status == "ONLINE" else "🟡" if s.api_status == "READY" else "🔴"
-    slot.markdown(
-        f"<div class='tele'>"
-        f"<div>{dot} API STATUS <b>{s.api_status}</b></div>"
-        f"<div>⏱ LATENCY <b>{s.latency} ms</b></div>"
-        f"<div>🧠 NEURAL LOAD <b>{s.tokens} tokens</b></div>"
-        f"<div>💾 MEMORY <b>{len(s.messages)} msg</b></div>"
-        f"</div>",
-        unsafe_allow_html=True,
-    )
-
-
-# ======================= CALLBACKS =======================
-def greet():
-    st.session_state.messages.append({"role": "assistant", "content": GREETING, "agent": "system",
-                                      "img": None, "time": now()})
-    st.session_state.reply_id = uuid.uuid4().hex
-    st.session_state.reply_text = GREETING
-
-
-def clear_memory():
-    st.session_state.messages = []
-    st.session_state.reply_id = ""
-    st.session_state.reply_text = ""
+def build_log() -> str:
+    if not st.session_state.messages:
+        return "No conversation yet."
+    return "\n\n".join(f"[{m.get('time', '')}] {m['role'].upper()}: {m['content']}"
+                       for m in st.session_state.messages)
 
 
 # ======================= SESSION =======================
 for k, v in {"messages": [], "reply_id": "", "reply_text": "", "api_status": "READY",
-             "latency": 0, "tokens": 0, "used_images": []}.items():
+             "latency": 0, "tokens": 0}.items():
     st.session_state.setdefault(k, v)
 
-# ======================= PAGE =======================
+env_key = os.environ.get("GEMINI_API_KEY", "") or secret_key()
+api_key = env_key or st.session_state.get("api_key", "")
+
+# ======================= SCENE (background ng lab) =======================
 st.markdown(CSS, unsafe_allow_html=True)
 
-bg_b64 = load_bg_video()
-if bg_b64:
-    st.markdown(
-        f'<video id="jbg" autoplay muted loop playsinline src="data:video/mp4;base64,{bg_b64}"></video>'
-        f'<div id="jdim"></div>',
-        unsafe_allow_html=True,
-    )
+mime, bg_b64 = load_bg()
+if mime.startswith("video"):
+    media = f'<video id="jbg" autoplay muted loop playsinline src="data:{mime};base64,{bg_b64}"></video>'
+elif mime.startswith("image"):
+    media = f'<img id="jbg" alt="" src="data:{mime};base64,{bg_b64}">'
+else:
+    media = ""
+scene_cls = "has-bg" if media else ""
 
-st.markdown(
-    "<div class='topbar'>"
-    "<span class='live'><i></i>J.A.R.V.I.S. // LIVE</span>"
-    "<span class='brand'>⚡ STARK OS</span>"
-    f"<span class='model'>{MODEL}</span>"
-    "</div>",
-    unsafe_allow_html=True,
+SCENE_HTML = (
+    f'<div id="jscene" class="{scene_cls}">'
+    + media +
+    '<div class="floor"></div>'
+    '<div class="dome"></div>'
+    '<div class="pipe p1"></div><div class="pipe p2"></div>'
+    '<div class="pipe p3"></div><div class="pipe p4"></div>'
+    '<div class="gp gp1"></div><div class="gp gp2"></div>'
+    '<div class="gp gp3"></div><div class="gp gp4"></div>'
+    '<div class="shade"></div>'
+    '</div>'
 )
+st.markdown(SCENE_HTML, unsafe_allow_html=True)
 
-components.html(HUD_HTML, height=600)
+# ======================= STAGE (sphere + badge + waveform) =======================
+WAVE_BARS = "".join(
+    f'<span style="--h:{18 + (i * 37) % 30}px;animation-delay:{(i * 0.07) % 0.9:.2f}s"></span>'
+    for i in range(36)
+)
+STAGE_HTML = (
+    '<div class="stage">'
+    '<div class="topbar">'
+    '<span class="live"><i></i>J.A.R.V.I.S. <em>// LIVE</em></span>'
+    '<span class="brand">⚡ STARK OS</span>'
+    '</div>'
+    '<div class="ring-glow"></div>'
+    '<div class="ow a"><div class="orb o1"></div></div>'
+    '<div class="ow b"><div class="orb o2"></div></div>'
+    '<div class="ow c"><div class="orb o3"></div></div>'
+    '<div class="core"></div>'
+    '<div class="lbls">'
+    '<div class="lbl lbl-idle">STANDBY  //  SAY "JARVIS"</div>'
+    '<div class="lbl lbl-listening">LISTENING, SIR</div>'
+    '<div class="lbl lbl-thinking">DEEP ANALYSIS IN PROGRESS</div>'
+    '<div class="lbl lbl-speaking">SPEAKING</div>'
+    '</div>'
+    f'<div class="wave">{WAVE_BARS}</div>'
+    '</div>'
+)
+st.markdown(STAGE_HTML, unsafe_allow_html=True)
 
-tele_slot = st.empty()
+components.html(VOICE_HTML, height=64)
+
+log_slot = st.container()
 bridge_slot = st.empty()
-chat_box = st.container()
 
-# ---------- system access at controls (nasa baba) ----------
-with st.expander("⚙ SYSTEM ACCESS"):
-    env_key = os.environ.get("GEMINI_API_KEY", "") or secret_key()
-    if not env_key:
-        st.text_input("Gemini API Key", type="password", key="api_key")
-    api_key = env_key or st.session_state.get("api_key", "")
-
-    st.text_area("Custom system instructions (JARVIS persona)", value=DEFAULT_PERSONA,
-                 height=120, key="persona")
-    st.toggle("🔊 Voice output", value=True, key="voice_on")
-    upload = st.file_uploader("Image para sa analysis", type=["png", "jpg", "jpeg", "webp"],
-                              key="img_upload")
-
-b1, b2, b3 = st.columns(3)
-with b1:
-    st.button("🔊 Test Startup Greeting", on_click=greet, use_container_width=True)
-with b2:
-    st.button("🗑 Clear Memory", on_click=clear_memory, use_container_width=True)
-with b3:
-    dl_slot = st.empty()
-
-# ---------- chat input (naka-pin sa ibaba ng page) ----------
+# ======================= INPUT =======================
 user_text = st.chat_input("Sabihin ang 'Jarvis' o mag-type ng command...")
-
-persona = st.session_state.get("persona", DEFAULT_PERSONA)
-voice_on = st.session_state.get("voice_on", True)
 
 if user_text:
     client = genai.Client(api_key=api_key) if api_key else None
 
-    img_bytes, img_mime = None, "image/png"
-    if upload is not None:
-        raw = upload.getvalue()
-        digest = hashlib.md5(raw).hexdigest()
-        if digest not in st.session_state.used_images:
-            st.session_state.used_images.append(digest)
-            img_bytes, img_mime = raw, (upload.type or "image/png")
-
-    history = list(st.session_state.messages)
-    st.session_state.messages.append({"role": "user", "content": user_text,
-                                      "img": img_bytes, "agent": None, "time": now()})
-
+    st.session_state.messages.append({"role": "user", "content": user_text, "agent": None, "time": now()})
     bridge_slot.markdown(
-        bridge_html(True, st.session_state.reply_id, st.session_state.reply_text, voice_on),
+        bridge_html(True, st.session_state.reply_id, st.session_state.reply_text, True),
         unsafe_allow_html=True,
     )
 
@@ -848,47 +710,45 @@ if user_text:
     if static_out is not None:
         reply, spoken, agent = static_out, STATIC_SPOKEN, "system"
     elif client is None:
-        reply = ("Sir, I need your Gemini API key. Ilagay ito sa sidebar ng controls sa baba, "
-                 "o sa Codespaces Secrets bilang GEMINI_API_KEY.")
+        reply = ("Sir, kailangan ko ng Gemini API key. I-click ang maliit na arrow sa kaliwang ibaba "
+                 "at ilagay ito, o i-save sa Codespaces Secrets bilang GEMINI_API_KEY.")
         spoken, agent = reply, "conversation"
         st.session_state.api_status = "NO KEY"
     else:
         agent_pick, prompt = parse_command(user_text)
-        agent = agent_pick or route(user_text, img_bytes is not None)
-        if img_bytes is not None and agent_pick is None:
-            agent = "vision"
+        agent = agent_pick or route(user_text)
         deep = bool(re.search(r"\bdeep\b", user_text, re.I))
         t0 = time.perf_counter()
-        with st.spinner("Deep analysis in progress, Sir..." if deep else "Processing, Sir..."):
-            try:
-                reply, tokens = ask(client, agent, prompt, deep, img_bytes, img_mime,
-                                    persona, history)
-                st.session_state.api_status = "ONLINE"
-            except Exception as e:
-                reply = f"System error detected, Sir. {str(e)[:200]}"
-                tokens = 0
-                st.session_state.api_status = "ERROR"
+        try:
+            reply, tokens = ask(client, agent, prompt, deep, st.session_state.messages[:-1])
+            st.session_state.api_status = "ONLINE"
+        except Exception as e:
+            reply = f"System error detected, Sir. {str(e)[:200]}"
+            tokens = 0
+            st.session_state.api_status = "ERROR"
         st.session_state.latency = int((time.perf_counter() - t0) * 1000)
         st.session_state.tokens = tokens
         spoken = reply
 
     st.session_state.messages.append({"role": "assistant", "content": reply,
-                                      "agent": agent, "img": None, "time": now()})
+                                      "agent": agent, "time": now()})
     st.session_state.reply_id = uuid.uuid4().hex
     st.session_state.reply_text = spoken
 
-# ---------- render (laging huli, para tama ang numbers at log) ----------
-with chat_box:
+# ======================= RENDER =======================
+with log_slot:
     render_history(st.session_state.messages)
 
-render_tele(tele_slot)
-
 bridge_slot.markdown(
-    bridge_html(False, st.session_state.reply_id, st.session_state.reply_text, voice_on),
+    bridge_html(False, st.session_state.reply_id, st.session_state.reply_text, True),
     unsafe_allow_html=True,
 )
 
-log_text = "\n\n".join(f"[{m.get('time', '')}] {m['role'].upper()}: {m['content']}"
-                       for m in st.session_state.messages) or "No conversation yet."
-dl_slot.download_button("📥 Download Log (.txt)", data=log_text, file_name="jarvis_log.txt",
-                        mime="text/plain", use_container_width=True, key="dl_log")
+# ======================= ARROW: API KEY AT DOWNLOAD LOG LANG =======================
+with st.expander("›"):
+    if not env_key:
+        st.text_input("Gemini API Key", type="password", key="api_key")
+    else:
+        st.caption("API key naka-save na sa system.")
+    st.download_button("📥 Download Log (.txt)", data=build_log(), file_name="jarvis_log.txt",
+                       mime="text/plain", key="dl_log")
